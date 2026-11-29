@@ -1,8 +1,8 @@
 class Podfeed < Formula
   desc "Podcasts feed generator"
   homepage "https://github.com/graelo/podfeed"
-  url "https://github.com/graelo/podfeed/archive/refs/tags/v0.3.6.tar.gz"
-  sha256 "306403ba1f9fccf2c2274c1aa2175d289da40875011082074da8d7e5a9c83d40"
+  url "https://github.com/graelo/podfeed/archive/refs/tags/v0.3.7.tar.gz"
+  sha256 "0edf889feceb752f9cb8fb5fa50b882ebee30be1925973b98424c0e6c41b6fa9"
   license any_of: ["Apache-2.0", "MIT"]
 
   bottle do
