@@ -22,14 +22,17 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Detect if changed formulae are macOS-only
+      - name: Detect if Linux runners are needed
         id: check
         env:
           BASE_REF: ${{ github.base_ref }}
         run: |
           changed_formulae=$(git diff --name-only "origin/${BASE_REF}...HEAD" -- 'Formula/*.rb')
           if [ -z "$changed_formulae" ]; then
-            echo "macos-only=false" >> "$GITHUB_OUTPUT"
+            # No formulae changed (e.g. a cask-only PR): casks are macOS-only
+            # and `brew test-bot --only-formulae` is a no-op on Linux, so skip
+            # the Linux runners entirely.
+            echo "macos-only=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           macos_only=true
