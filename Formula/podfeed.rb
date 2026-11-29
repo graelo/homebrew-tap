@@ -6,10 +6,10 @@ class Podfeed < Formula
   license any_of: ["Apache-2.0", "MIT"]
 
   bottle do
-    root_url "https://github.com/graelo/homebrew-tap/releases/download/podfeed-0.3.6"
-    sha256 cellar: :any_skip_relocation, arm64_tahoe:  "1c547618f1fcfe32d1f511b3a9834c23351b8263ac64157274c0bd7b90de260b"
-    sha256 cellar: :any,                 arm64_linux:  "871ad34c26315e616ccae03f941c3e2a95e39cd0404d726bddcb150745885c4f"
-    sha256 cellar: :any,                 x86_64_linux: "41aa99d47a01f4aa26347e771e8089f171e1fddd8b65312aef2d83f86ad6f280"
+    root_url "https://github.com/graelo/homebrew-tap/releases/download/podfeed-0.3.7"
+    sha256 cellar: :any_skip_relocation, arm64_tahoe:  "344f58909a7d0dee816742cea15e90ff58ae43b013cba5740399eb28a194ea93"
+    sha256 cellar: :any,                 arm64_linux:  "ae75996606e48399fcb09b7af52046577835c2822b4c6775349f3845758dfdd2"
+    sha256 cellar: :any,                 x86_64_linux: "0782c475fcd702bebbdd4b9a0591241819d535662eee8d8a5af29f202758e8ca"
   end
 
   depends_on "rust" => [:build, :test]
