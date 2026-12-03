@@ -1,8 +1,8 @@
 class LeanCtx < Formula
   desc "Context Engineering Layer for AI Coding"
   homepage "https://leanctx.com"
-  url "https://github.com/yvgude/lean-ctx/releases/download/v3.12.8/lean-ctx-3.12.8-source.tar.gz"
-  sha256 "94bc455c6014a74e992d4e8cfe123f5d85a776f59473559e8a891b98442c401d"
+  url "https://github.com/yvgude/lean-ctx/releases/download/v3.12.11/lean-ctx-3.12.11-source.tar.gz"
+  sha256 "54c2d2a14cc48fae4ff788240a5490f4a87ce3a13929a26e707b2d0803be6ab2"
   license "Apache-2.0"
 
   # Upstream carries non-version tags (dates, branch names), so match semver only.
