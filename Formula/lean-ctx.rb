@@ -20,6 +20,10 @@ class LeanCtx < Formula
 
   depends_on "rust" => :build
 
+  on_linux do
+    depends_on arch: :x86_64
+  end
+
   def install
     # Upstream v3.12.1 turned `rust/` into a library-only workspace root
     # (lean-ctx-engine); the `lean-ctx` binary crate lives in crates/lean-ctx.
