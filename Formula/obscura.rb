@@ -6,10 +6,10 @@ class Obscura < Formula
   license "Apache-2.0"
 
   bottle do
-    root_url "https://github.com/graelo/homebrew-tap/releases/download/obscura-0.2.7"
-    sha256 cellar: :any_skip_relocation, arm64_tahoe:  "fb3413690cb362e1543307184d46d381b6219c07e847a72a04af623529088a76"
-    sha256 cellar: :any,                 arm64_linux:  "14d8252de4c9116eca6300a1ce9de302d75359a4c1520f42472c6cb383c4472e"
-    sha256 cellar: :any,                 x86_64_linux: "d69fb8d10f248725af2113a45e50e1d01a4ba105cca5f108bc36d727e2df7fbf"
+    root_url "https://github.com/graelo/homebrew-tap/releases/download/obscura-0.2.8"
+    sha256 cellar: :any_skip_relocation, arm64_tahoe:  "c59a0d8081b3cb204f85f60761bc0b2a6807cebfad34ff4677aa8c754c5c0d20"
+    sha256 cellar: :any,                 arm64_linux:  "3048562f0cb44e73750b40b8ab68e45a28a66525b16751a9c94d91381f001cca"
+    sha256 cellar: :any,                 x86_64_linux: "fbb11b2404841cb22290d37fc399f1d7c8354ea09069126bff8eafce6b4f88cb"
   end
 
   depends_on "rust" => :build
