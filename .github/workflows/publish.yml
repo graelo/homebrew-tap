@@ -51,6 +51,13 @@ jobs:
           token: ${{ steps.app-token.outputs.token }}
           branch: main
 
+      - name: Close published PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: gh api --method PATCH "repos/$GH_REPO/pulls/$PR_NUMBER" -f state=closed --silent
+
       - name: Delete branch
         if: github.event.pull_request.head.repo.fork == false
         env:
