@@ -52,10 +52,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+        os: [ubuntu-latest, ubuntu-26.04-arm, macos-latest]
         exclude:
           - os: ${{ needs.detect-runner-os.outputs.macos-only == 'true' && 'ubuntu-latest' || 'excluded-noop' }}
-          - os: ${{ needs.detect-runner-os.outputs.macos-only == 'true' && 'ubuntu-24.04-arm' || 'excluded-noop' }}
+          - os: ${{ needs.detect-runner-os.outputs.macos-only == 'true' && 'ubuntu-26.04-arm' || 'excluded-noop' }}
     runs-on: ${{ matrix.os }}
     steps:
       - name: Set up Homebrew
