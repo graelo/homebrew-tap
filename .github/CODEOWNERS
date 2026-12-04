@@ -1,0 +1,9 @@
+# Default: tap owner reviews everything
+* @graelo
+
+# What gets built and published to users
+/Formula/ @graelo
+/Casks/ @graelo
+
+# CI itself — changes here change what runs with the write token
+/.github/workflows/ @graelo
