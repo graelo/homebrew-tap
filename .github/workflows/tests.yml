@@ -46,10 +46,6 @@ jobs:
           - os: ${{ needs.detect-runner-os.outputs.macos-only == 'true' && 'ubuntu-26.04-arm' || 'excluded-noop' }}
     runs-on: ${{ matrix.os }}
     steps:
-      - name: Intentionally fail the selected ARM64 Linux job (scratch test)
-        if: github.base_ref == 'ci/bottle-shadow-base' && matrix.os == 'ubuntu-26.04-arm'
-        run: exit 1
-
       - name: Set up Homebrew
         id: set-up-homebrew
         uses: Homebrew/actions/setup-homebrew@main
