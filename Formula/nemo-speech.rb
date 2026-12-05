@@ -1,8 +1,8 @@
 class NemoSpeech < Formula
   desc "Speech recognition, diarization, and speech-LLM transcription with NeMo"
   homepage "https://github.com/NVIDIA/NeMo-Speech.cpp"
-  url "https://github.com/NVIDIA/NeMo-Speech.cpp/archive/refs/tags/v0.3.0.tar.gz"
-  sha256 "05f4a3d4079660541201ae43d942a7ed0e084639988d297eb0849e120904a0b9"
+  url "https://github.com/NVIDIA/NeMo-Speech.cpp/archive/refs/tags/v0.3.1.tar.gz"
+  sha256 "0a8b421c49484add9dabf0176217e36d426ae2eb2cba6d0baf4bf5cefe82f391"
   license "Apache-2.0"
 
   livecheck do
