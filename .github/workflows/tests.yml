@@ -15,40 +15,28 @@ jobs:
     if: github.event_name == 'pull_request'
     outputs:
       macos-only: ${{ steps.check.outputs.macos-only }}
+      has-formulae: ${{ steps.check.outputs.has-formulae }}
     steps:
       - name: Check out PR
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
-          fetch-depth: 0
+          ref: ${{ github.sha }}
+          fetch-depth: 2 # synthetic PR merge and both of its parents
           persist-credentials: false
 
       - name: Detect if Linux runners are needed
         id: check
         env:
-          BASE_REF: ${{ github.base_ref }}
-        run: |
-          changed_formulae=$(git diff --name-only "origin/${BASE_REF}...HEAD" -- 'Formula/*.rb')
-          if [ -z "$changed_formulae" ]; then
-            # No formulae changed (e.g. a cask-only PR): casks are macOS-only
-            # and `brew test-bot --only-formulae` is a no-op on Linux, so skip
-            # the Linux runners entirely.
-            echo "macos-only=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          macos_only=true
-          for f in $changed_formulae; do
-            if ! grep -q 'depends_on :macos' "$f"; then
-              macos_only=false
-              break
-            fi
-          done
-          echo "macos-only=$macos_only" >> "$GITHUB_OUTPUT"
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: ruby scripts/detect-runner-os.rb "$PR_HEAD_SHA" --github-output >> "$GITHUB_OUTPUT"
 
   test-bot:
     permissions:
       contents: read
     needs: detect-runner-os
-    if: always()
+    # The detector is intentionally skipped on main pushes; on PRs a failed
+    # detector must not start a build with an unknown runner plan.
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.detect-runner-os.result == 'success') }}
     strategy:
       fail-fast: false
       matrix:
@@ -103,6 +91,91 @@ jobs:
         if: always() && github.event_name == 'pull_request'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: bottles_${{ matrix.os }}
+          # Only scratch PRs use attempt-scoped names. The legacy publisher
+          # remains unchanged for main and still consumes bottles_<runner>.
+          name: ${{ github.base_ref == 'ci/bottle-shadow-base' && format('shadow-bottles-{0}-{1}', github.run_attempt, matrix.os) || format('bottles_{0}', matrix.os) }}
           path: '*.bottle.*'
-          overwrite: true
+          overwrite: ${{ github.base_ref != 'ci/bottle-shadow-base' }}
+
+  stage-bottles:
+    # Keep the new path read-only and isolated from production until tested.
+    if: >-
+      github.event_name == 'pull_request'
+      && github.base_ref == 'ci/bottle-shadow-base'
+      && needs.detect-runner-os.outputs.has-formulae == 'true'
+    needs: [detect-runner-os, test-bot]
+    permissions:
+      contents: read
+    runs-on: macos-latest
+    steps:
+      - name: Set up Homebrew
+        id: homebrew
+        uses: Homebrew/actions/setup-homebrew@b4c226ae32acab42c7c2c0745ad224a1e9958022 # 2026.11.30.1
+
+      # The download action flattens a single match. Download by exact name
+      # into each runner's directory so both matrix sizes use the same layout.
+      - name: Download the macOS bottles from this attempt
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: shadow-bottles-${{ github.run_attempt }}-macos-latest
+          path: ${{ runner.temp }}/tap-bottles-input/shadow-bottles-${{ github.run_attempt }}-macos-latest
+
+      - name: Download the x86-64 Linux bottles from this attempt
+        if: needs.detect-runner-os.outputs.macos-only == 'false'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: shadow-bottles-${{ github.run_attempt }}-ubuntu-latest
+          path: ${{ runner.temp }}/tap-bottles-input/shadow-bottles-${{ github.run_attempt }}-ubuntu-latest
+
+      - name: Download the ARM64 Linux bottles from this attempt
+        if: needs.detect-runner-os.outputs.macos-only == 'false'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: shadow-bottles-${{ github.run_attempt }}-ubuntu-26.04-arm
+          path: ${{ runner.temp }}/tap-bottles-input/shadow-bottles-${{ github.run_attempt }}-ubuntu-26.04-arm
+
+      - name: Prepare bottle patch and verify its assets
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          TAP_PATH: ${{ steps.homebrew.outputs.repository-path }}
+        run: |
+          python3 scripts/stage-bottles.py --tap "$TAP_PATH" \
+            --artifacts "$RUNNER_TEMP/tap-bottles-input" --shadow-artifacts \
+            --output "$RUNNER_TEMP/tap-bottle-stage" --head-sha "$PR_HEAD_SHA" \
+            --pr "$PR_NUMBER" --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT"
+
+      - name: Upload the staged patch and bottles
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: bottle-stage-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/tap-bottle-stage
+          if-no-files-found: error
+
+  bottle-ci:
+    name: Bottle CI
+    needs: [detect-runner-os, test-bot, stage-bottles]
+    if: ${{ always() && github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require successful detection and all selected builds
+        env:
+          DETECTION_RESULT: ${{ needs.detect-runner-os.result }}
+          MACOS_ONLY: ${{ needs.detect-runner-os.outputs.macos-only }}
+          BUILD_RESULT: ${{ needs.test-bot.result }}
+          STAGE_RESULT: ${{ needs.stage-bottles.result }}
+          HAS_FORMULAE: ${{ needs.detect-runner-os.outputs.has-formulae }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if [[ "$DETECTION_RESULT" != success || ( "$MACOS_ONLY" != true && "$MACOS_ONLY" != false ) || ( "$HAS_FORMULAE" != true && "$HAS_FORMULAE" != false ) ]]; then
+            echo "::error::Runner detection did not produce a valid plan ($DETECTION_RESULT)."
+            exit 1
+          fi
+          if [[ "$BUILD_RESULT" != success ]]; then
+            echo "::error::The selected test-bot matrix did not succeed ($BUILD_RESULT)."
+            exit 1
+          fi
+          if [[ "$BASE_REF" == 'ci/bottle-shadow-base' && "$HAS_FORMULAE" == true && "$STAGE_RESULT" != success ]]; then
+            echo "::error::Bottle staging did not succeed ($STAGE_RESULT)."
+            exit 1
+          fi
