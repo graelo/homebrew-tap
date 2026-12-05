@@ -4,6 +4,7 @@ class TmuxCopyrat < Formula
   url "https://github.com/graelo/tmux-copyrat/archive/refs/tags/v0.9.1.tar.gz"
   sha256 "9283f99bcac5d893bfa3a3eeddc575ffa78d64df978b239ee14055607c6234e8"
   license any_of: ["Apache-2.0", "MIT"]
+  revision 1
 
   bottle do
     root_url "https://github.com/graelo/homebrew-tap/releases/download/tmux-copyrat-0.9.1"
