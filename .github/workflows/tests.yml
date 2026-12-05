@@ -112,11 +112,27 @@ jobs:
         id: homebrew
         uses: Homebrew/actions/setup-homebrew@b4c226ae32acab42c7c2c0745ad224a1e9958022 # 2026.11.30.1
 
-      - name: Download bottles from this attempt
+      # The download action flattens a single match. Download by exact name
+      # into each runner's directory so both matrix sizes use the same layout.
+      - name: Download the macOS bottles from this attempt
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: shadow-bottles-${{ github.run_attempt }}-*
-          path: ${{ runner.temp }}/tap-bottles-input
+          name: shadow-bottles-${{ github.run_attempt }}-macos-latest
+          path: ${{ runner.temp }}/tap-bottles-input/shadow-bottles-${{ github.run_attempt }}-macos-latest
+
+      - name: Download the x86-64 Linux bottles from this attempt
+        if: needs.detect-runner-os.outputs.macos-only == 'false'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: shadow-bottles-${{ github.run_attempt }}-ubuntu-latest
+          path: ${{ runner.temp }}/tap-bottles-input/shadow-bottles-${{ github.run_attempt }}-ubuntu-latest
+
+      - name: Download the ARM64 Linux bottles from this attempt
+        if: needs.detect-runner-os.outputs.macos-only == 'false'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: shadow-bottles-${{ github.run_attempt }}-ubuntu-26.04-arm
+          path: ${{ runner.temp }}/tap-bottles-input/shadow-bottles-${{ github.run_attempt }}-ubuntu-26.04-arm
 
       - name: Prepare bottle patch and verify its assets
         env:
