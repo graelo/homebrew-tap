@@ -11,7 +11,7 @@ cask "edgetx-buddy" do
   end
 
   name "EdgeTX Buddy"
-  desc "Flash firmware and manage SD card files for EdgeTX radios"
+  desc "Flash firmware and manage SD card content for EdgeTX radios"
   homepage "https://github.com/EdgeTX/buddy"
 
   # Upstream publishes a single rolling "latest" pre-release (no version tags),

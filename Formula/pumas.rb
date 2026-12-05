@@ -4,6 +4,7 @@ class Pumas < Formula
   url "https://github.com/graelo/pumas/archive/refs/tags/v0.5.0.tar.gz"
   sha256 "0db9699d9d173830ca73b1e1cbca408fa4f1bac5f043f0aee8e1c361f265009d"
   license "MIT"
+  revision 1
 
   bottle do
     root_url "https://github.com/graelo/homebrew-tap/releases/download/pumas-0.5.0"
