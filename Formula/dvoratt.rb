@@ -1,8 +1,8 @@
 class Dvoratt < Formula
   desc "Dvorak Typing Practice Terminal App"
   homepage "https://github.com/graelo/dvoratt"
-  url "https://github.com/graelo/dvoratt/archive/refs/tags/v0.1.7.tar.gz"
-  sha256 "ab880c47da488043d25f9f304131e46078c579c0322ec1b4e779d9af12ea8d01"
+  url "https://github.com/graelo/dvoratt/archive/refs/tags/v0.1.8.tar.gz"
+  sha256 "18cae8bdfec031021dafbbddfb928ae1f55e5fb964149fc985b1cd6e2dd43584"
   license any_of: ["Apache-2.0", "MIT"]
 
   bottle do
