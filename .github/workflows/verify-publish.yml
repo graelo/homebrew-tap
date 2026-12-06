@@ -1,0 +1,52 @@
+name: Verify Homebrew publication
+on:
+  workflow_dispatch:
+    inputs:
+      pull_request:
+        description: Formula PR number
+        required: true
+        type: string
+      head_sha:
+        description: Final reviewed PR head with bottle metadata
+        required: true
+        type: string
+      build_run:
+        description: Original successful bottle-build run ID
+        required: true
+        type: string
+      build_attempt:
+        description: Original bottle-build run attempt
+        required: true
+        type: string
+      stage_artifact:
+        description: Exact bottle-stage artifact ID from that attempt
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  preflight:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Verify the selected bottles against the final PR head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ inputs.pull_request }}
+          HEAD_SHA: ${{ inputs.head_sha }}
+          BUILD_RUN: ${{ inputs.build_run }}
+          BUILD_ATTEMPT: ${{ inputs.build_attempt }}
+          STAGE_ARTIFACT: ${{ inputs.stage_artifact }}
+        run: |
+          python3 scripts/verify_bottle_publish.py --pr "$PR_NUMBER" --head-sha "$HEAD_SHA" \
+            --run "$BUILD_RUN" --attempt "$BUILD_ATTEMPT" --artifact "$STAGE_ARTIFACT"
