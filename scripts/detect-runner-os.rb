@@ -35,10 +35,10 @@ module DetectRunnerOS
     end
   end
 
-  def run(expected_head, output_format)
+  def run(expected_head, output_format, revision)
     # For pull_request, Actions tests a synthetic merge. Its first parent is the
     # base actually used; the second must be the PR head named by the event.
-    merge, base, head, extra = git("rev-list", "--parents", "-n", "1", "HEAD").split
+    merge, base, head, extra = git("rev-list", "--parents", "-n", "1", revision, "--").split
     invalid_snapshot = !base || head != expected_head || extra
     abort "Expected a PR merge snapshot with the event head as second parent" if invalid_snapshot
 
@@ -61,4 +61,4 @@ module DetectRunnerOS
   end
 end
 
-DetectRunnerOS.run(ARGV.fetch(0), ARGV[1])
+DetectRunnerOS.run(ARGV.fetch(0), ARGV[1], ARGV.fetch(2, "HEAD"))

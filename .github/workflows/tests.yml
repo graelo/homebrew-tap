@@ -24,6 +24,11 @@ jobs:
           fetch-depth: 2 # synthetic PR merge and both of its parents
           persist-credentials: false
 
+      - name: Test tap CI helpers
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: python3 -m unittest discover -s tests -q
+
       - name: Detect if Linux runners are needed
         id: check
         env:
@@ -84,24 +89,21 @@ jobs:
       - run: brew test-bot --only-formulae
         if: github.event_name == 'pull_request'
 
-      - name: List artifacts
-        run: ls -alF ./*.bottle.* || true >> "$GITHUB_OUTPUT"
-
-      - name: Upload bottles as artifact
-        if: always() && github.event_name == 'pull_request'
+      - name: Upload this attempt's bottles for staging
+        if: >-
+          github.event_name == 'pull_request'
+          && github.base_ref == 'main'
+          && needs.detect-runner-os.outputs.has-formulae == 'true'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          # Only scratch PRs use attempt-scoped names. The legacy publisher
-          # remains unchanged for main and still consumes bottles_<runner>.
-          name: ${{ github.base_ref == 'ci/bottle-shadow-base' && format('shadow-bottles-{0}-{1}', github.run_attempt, matrix.os) || format('bottles_{0}', matrix.os) }}
+          name: bottles-${{ github.run_attempt }}-${{ matrix.os }}
           path: '*.bottle.*'
-          overwrite: ${{ github.base_ref != 'ci/bottle-shadow-base' }}
+          retention-days: 1
 
   stage-bottles:
-    # Keep the new path read-only and isolated from production until tested.
     if: >-
       github.event_name == 'pull_request'
-      && github.base_ref == 'ci/bottle-shadow-base'
+      && github.base_ref == 'main'
       && needs.detect-runner-os.outputs.has-formulae == 'true'
     needs: [detect-runner-os, test-bot]
     permissions:
@@ -112,45 +114,54 @@ jobs:
         id: homebrew
         uses: Homebrew/actions/setup-homebrew@b4c226ae32acab42c7c2c0745ad224a1e9958022 # 2026.11.30.1
 
+      - name: Trust this tap for bottle merging
+        run: brew trust graelo/tap
+
       # The download action flattens a single match. Download by exact name
       # into each runner's directory so both matrix sizes use the same layout.
       - name: Download the macOS bottles from this attempt
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: shadow-bottles-${{ github.run_attempt }}-macos-latest
-          path: ${{ runner.temp }}/tap-bottles-input/shadow-bottles-${{ github.run_attempt }}-macos-latest
+          name: bottles-${{ github.run_attempt }}-macos-latest
+          path: ${{ runner.temp }}/tap-bottles-input/bottles-${{ github.run_attempt }}-macos-latest
 
       - name: Download the x86-64 Linux bottles from this attempt
         if: needs.detect-runner-os.outputs.macos-only == 'false'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: shadow-bottles-${{ github.run_attempt }}-ubuntu-latest
-          path: ${{ runner.temp }}/tap-bottles-input/shadow-bottles-${{ github.run_attempt }}-ubuntu-latest
+          name: bottles-${{ github.run_attempt }}-ubuntu-latest
+          path: ${{ runner.temp }}/tap-bottles-input/bottles-${{ github.run_attempt }}-ubuntu-latest
 
       - name: Download the ARM64 Linux bottles from this attempt
         if: needs.detect-runner-os.outputs.macos-only == 'false'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: shadow-bottles-${{ github.run_attempt }}-ubuntu-26.04-arm
-          path: ${{ runner.temp }}/tap-bottles-input/shadow-bottles-${{ github.run_attempt }}-ubuntu-26.04-arm
+          name: bottles-${{ github.run_attempt }}-ubuntu-26.04-arm
+          path: ${{ runner.temp }}/tap-bottles-input/bottles-${{ github.run_attempt }}-ubuntu-26.04-arm
 
       - name: Prepare bottle patch and verify its assets
+        id: stage
         env:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           TAP_PATH: ${{ steps.homebrew.outputs.repository-path }}
         run: |
           python3 scripts/stage-bottles.py --tap "$TAP_PATH" \
-            --artifacts "$RUNNER_TEMP/tap-bottles-input" --shadow-artifacts \
+            --artifacts "$RUNNER_TEMP/tap-bottles-input" \
             --output "$RUNNER_TEMP/tap-bottle-stage" --head-sha "$PR_HEAD_SHA" \
             --pr "$PR_NUMBER" --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT"
+          if [[ -d "$RUNNER_TEMP/tap-bottle-stage" ]]; then
+            echo 'has-patch=true' >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Upload the staged patch and bottles
+        if: steps.stage.outputs.has-patch == 'true'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: bottle-stage-${{ github.run_attempt }}
           path: ${{ runner.temp }}/tap-bottle-stage
           if-no-files-found: error
+          retention-days: 14
 
   bottle-ci:
     name: Bottle CI
@@ -175,7 +186,7 @@ jobs:
             echo "::error::The selected test-bot matrix did not succeed ($BUILD_RESULT)."
             exit 1
           fi
-          if [[ "$BASE_REF" == 'ci/bottle-shadow-base' && "$HAS_FORMULAE" == true && "$STAGE_RESULT" != success ]]; then
+          if [[ "$BASE_REF" == main && "$HAS_FORMULAE" == true && "$STAGE_RESULT" != success ]]; then
             echo "::error::Bottle staging did not succeed ($STAGE_RESULT)."
             exit 1
           fi

@@ -13,7 +13,6 @@ from urllib.parse import quote
 
 REPO = "graelo/homebrew-tap"
 TAP = "graelo/tap"
-ARTIFACT_PREFIX = "bottles_"
 MACOS = "macos-latest"
 LINUX = "ubuntu-latest"
 NAME = re.compile(r"[a-z0-9][a-z0-9+.@_-]*")
@@ -50,7 +49,7 @@ def metadata_path(tap, path):
     return f"{TAP}/{formula.stem}"
 
 
-def collect_bottles(tap, artifacts, plan, arm_runner, prefix=ARTIFACT_PREFIX):
+def collect_bottles(tap, artifacts, plan, arm_runner, attempt):
     formulae = {metadata_path(tap, path): path for path in plan["formulae"]}
     require(len(formulae) == len(plan["formulae"]), "Duplicate formula name in PR")
     specs = {}
@@ -60,7 +59,7 @@ def collect_bottles(tap, artifacts, plan, arm_runner, prefix=ARTIFACT_PREFIX):
                 for runner in ([MACOS] if plan["formulae"][path] else [MACOS, LINUX, arm_runner])}
     seen = set()
     for runner in sorted({runner for _, runner in expected}):
-        directory = artifacts / f"{prefix}{runner}"
+        directory = artifacts / f"bottles-{attempt}-{runner}"
         require(directory.is_dir() and not directory.is_symlink(), f"Missing artifact: {directory.name}")
         for path in sorted(directory.glob("*.bottle.json")):
             require(regular(path), f"Not a regular bottle JSON: {path.name}")
@@ -133,8 +132,9 @@ def without_bottle(source):
 
 
 def verify_patch(tap, specs, assets):
-    changed = set(git(tap, "diff", "--name-only", "-z", "HEAD").decode().split("\0")) - {""}
-    require(changed == specs.keys(), "brew must change exactly the formulae being staged")
+    changed = set(git(tap, "diff", "--no-renames", "--name-only", "-z", "HEAD").decode().split("\0")) - {""}
+    unexpected = changed - specs.keys()
+    require(not unexpected, f"brew changed files outside the formulae being staged: {', '.join(sorted(unexpected))}")
     require(not git(tap, "diff", "--summary", "HEAD"), "Unexpected formula file mode or type change")
     for path, spec in specs.items():
         before, _ = without_bottle(git(tap, "show", f"HEAD:{path}"))
@@ -151,6 +151,7 @@ def verify_patch(tap, specs, assets):
         desired = [(entry["platform"].encode(), entry["sha256"].encode()) for _, entry in assets.values()
                    if entry["formula_path"] == path]
         require(sorted(actual) == sorted(desired), f"Bottle block checksums don't match the staged assets for {path}")
+    return changed
 
 
 def stage(args):
@@ -167,16 +168,19 @@ def stage(args):
     if not plan["formulae"]:
         print("No added or modified formulae; nothing to stage.")
         return
-    prefix = f"shadow-bottles-{args.run_attempt}-" if args.shadow_artifacts else ARTIFACT_PREFIX
-    specs, assets, json_files = collect_bottles(tap, artifacts, plan, args.arm_runner, prefix)
+    specs, assets, json_files = collect_bottles(tap, artifacts, plan, args.arm_runner, args.run_attempt)
 
     with tempfile.TemporaryDirectory(dir=output.parent) as temp:
         stage_dir = Path(temp) / "stage"
         # Disabling all-bottle collapsing keeps the exact verified tarballs and names.
         subprocess.run([args.brew, "bottle", "--merge", "--write", "--no-commit", "--no-all-checks", *json_files],
                        cwd=temp, env=env, check=True)
-        verify_patch(tap, specs, assets)
+        if not verify_patch(tap, specs, assets):
+            print("Rebuilt bottles match the existing bottle blocks; no new patch or stage bundle. "
+                  "Keep the original stage bundle for publication.")
+            return
         patch = git(tap, "diff", "--no-ext-diff", "--binary", "HEAD")
+        require(patch, "Verified formula changes disappeared before the patch was written")
         (stage_dir / "assets").mkdir(parents=True)
         (stage_dir / "bottles.patch").write_bytes(patch)
         for filename, (tarball, entry) in assets.items():
@@ -197,7 +201,6 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--tap", type=Path, required=True, help="disposable tap checked out at the tested PR merge")
     parser.add_argument("--artifacts", type=Path, required=True, help="directory of extracted bottle archives")
-    parser.add_argument("--shadow-artifacts", action="store_true", help="read attempt-scoped shadow artifact names")
     parser.add_argument("--output", type=Path, required=True, help="new directory for the patch, manifest and assets")
     parser.add_argument("--head-sha", required=True, help="head SHA of the tested PR")
     parser.add_argument("--pr", type=int, required=True)

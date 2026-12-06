@@ -81,12 +81,9 @@ jobs:
             --body "Automated version bump from livecheck." \
             --base main
 
-  # Formulae need bottles, which tests.yml builds per PR and publish.yml pulls
-  # via the `pr-pull` label, so each formula gets its own PR.
+  # Keep one formula per PR so the maintainer can stage and publish its bottles.
   bump-formulae:
-    # PRs are opened with the app token, not GITHUB_TOKEN: events created by
-    # GITHUB_TOKEN never trigger further workflow runs, so tests.yml would sit
-    # at `action_required` and auto-label-pr-pull.yml would never fire.
+    # Use the App token so the PR can trigger tests.yml unattended.
     permissions:
       contents: read
     runs-on: macos-latest
@@ -170,6 +167,6 @@ jobs:
             git push -u origin "$branch"
             gh pr create \
               --title "$formula $version" \
-              --body "Automated version bump from livecheck. Label \`pr-pull\` to publish once bottles are built." \
+              --body "Automated version bump from livecheck. See the tap README for staging, review, and manual publication." \
               --base main
           done <<< "${OUTDATED}"

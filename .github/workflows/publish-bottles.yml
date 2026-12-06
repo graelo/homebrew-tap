@@ -1,0 +1,57 @@
+name: Squash and publish Homebrew bottles
+on:
+  workflow_dispatch:
+    inputs:
+      pull_request:
+        description: Reviewed formula PR number
+        required: true
+        type: string
+      head_sha:
+        description: Final reviewed PR head with bottle metadata (full SHA)
+        required: true
+        type: string
+      build_run:
+        description: Original successful bottle-build run ID
+        required: true
+        type: string
+      build_attempt:
+        description: Original bottle-build run attempt
+        required: true
+        type: string
+      stage_artifact:
+        description: Exact bottle-stage artifact ID from that attempt
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  publish:
+    if: github.repository == 'graelo/homebrew-tap' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: tap-bottle-publication
+      cancel-in-progress: false
+    permissions:
+      actions: read
+      checks: read
+      contents: write # draft release, uploads, squash merge and publication
+      pull-requests: read
+    steps:
+      - name: Check out the trusted dispatch revision
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Verify the reviewed head, squash and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ inputs.pull_request }}
+          HEAD_SHA: ${{ inputs.head_sha }}
+          BUILD_RUN: ${{ inputs.build_run }}
+          BUILD_ATTEMPT: ${{ inputs.build_attempt }}
+          STAGE_ARTIFACT: ${{ inputs.stage_artifact }}
+        run: |
+          python3 scripts/publish-bottles.py --pr "$PR_NUMBER" --head-sha "$HEAD_SHA" \
+            --run "$BUILD_RUN" --attempt "$BUILD_ATTEMPT" --artifact "$STAGE_ARTIFACT"

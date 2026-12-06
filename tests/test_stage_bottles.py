@@ -27,8 +27,8 @@ class StageBottlesTest(unittest.TestCase):
         self.plan = {"merge": MERGE, "formulae": {FORMULA: True}}
 
     def upload(self, runner=STAGE.MACOS, platform="arm64_tahoe", *, name="example", version="1.0",
-               rebuild=0, merge=MERGE, prefix=STAGE.ARTIFACT_PREFIX):
-        directory = self.artifacts / (prefix + runner)
+               rebuild=0, merge=MERGE, attempt=1):
+        directory = self.artifacts / f"bottles-{attempt}-{runner}"
         directory.mkdir(parents=True, exist_ok=True)
         release = f"{name}-{version}"
         local_stem = f"{name}--{version}.{platform}.bottle"
@@ -50,8 +50,8 @@ class StageBottlesTest(unittest.TestCase):
         path.write_text(json.dumps(metadata), encoding="utf-8")
         return tarball, path
 
-    def collect(self, prefix=STAGE.ARTIFACT_PREFIX):
-        return STAGE.collect_bottles(self.tap, self.artifacts, self.plan, ARM, prefix)
+    def collect(self, attempt=1):
+        return STAGE.collect_bottles(self.tap, self.artifacts, self.plan, ARM, attempt)
 
     def test_scopes_bottles_to_the_changed_formulae(self):
         self.upload(name="dependency")
@@ -105,11 +105,11 @@ class StageBottlesTest(unittest.TestCase):
             self.collect()
 
     def test_previous_attempt_is_not_a_fallback(self):
-        self.upload(prefix="shadow-bottles-1-")
-        with self.assertRaisesRegex(ValueError, "Missing artifact: shadow-bottles-2-macos-latest"):
-            self.collect(prefix="shadow-bottles-2-")
-        self.upload(prefix="shadow-bottles-2-")
-        self.assertEqual(len(self.collect(prefix="shadow-bottles-2-")[1]), 1)
+        self.upload()
+        with self.assertRaisesRegex(ValueError, "Missing artifact: bottles-2-macos-latest"):
+            self.collect(attempt=2)
+        self.upload(attempt=2)
+        self.assertEqual(len(self.collect(attempt=2)[1]), 1)
 
     def test_tampered_tarball_is_rejected(self):
         tarball, _ = self.upload()
@@ -125,31 +125,52 @@ class StageBottlesTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Unexpected Homebrew filenames"):
             self.collect()
 
-    def change_formula(self, *, change_source=False, wrong_hash=False, change_mode=False):
+    def change_formula(self, *, change_source=False, wrong_hash=False, change_mode=False,
+                       already_staged=False, missing_block=False, unrelated_edit=False):
         self.upload()
         specs, assets, _ = self.collect()
         STAGE.git(self.tap, "init", "-q")
         STAGE.git(self.tap, "config", "core.fileMode", "true")
-        STAGE.git(self.tap, "add", FORMULA)
-        STAGE.git(self.tap, "-c", "user.name=CI Test", "-c", "user.email=ci@example.invalid",
-                  "-c", "commit.gpgsign=false", "commit", "-qm", "base")
         checksum = next(iter(assets.values()))[1]["sha256"]
         if wrong_hash:
             checksum = "1" * 64
         root_url = specs[FORMULA]["root_url"]
         block = (f'  bottle do\n    root_url "{root_url}"\n'
                  f'    sha256 cellar: :any_skip_relocation, arm64_tahoe: "{checksum}"\n  end\n\n')
-        new = SOURCE.replace("  depends_on", block + "  depends_on")
+        new = SOURCE if missing_block else SOURCE.replace("  depends_on", block + "  depends_on")
+        path = self.tap / FORMULA
+        path.write_text(new if already_staged else SOURCE, encoding="utf-8")
+        notes = self.tap / "notes.txt"
+        notes.write_text("original\n", encoding="utf-8")
+        STAGE.git(self.tap, "add", ".")
+        STAGE.git(self.tap, "-c", "user.name=CI Test", "-c", "user.email=ci@example.invalid",
+                  "-c", "commit.gpgsign=false", "commit", "-qm", "base")
         if change_source:
             new = new.replace("example.invalid", "different.invalid")
-        path = self.tap / FORMULA
         path.write_text(new, encoding="utf-8")
         if change_mode:
             path.chmod(0o755)
-        STAGE.verify_patch(self.tap, specs, assets)
+        if unrelated_edit:
+            notes.write_text("unrelated edit\n", encoding="utf-8")
+        return STAGE.verify_patch(self.tap, specs, assets)
 
     def test_inserting_a_bottle_block_is_allowed(self):
-        self.change_formula()
+        self.assertEqual(self.change_formula(), {FORMULA})
+
+    def test_unchanged_bottle_block_is_allowed_when_asset_matches(self):
+        self.assertEqual(self.change_formula(already_staged=True), set())
+
+    def test_unchanged_bottle_block_with_wrong_hash_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "Bottle block checksums don't match"):
+            self.change_formula(already_staged=True, wrong_hash=True)
+
+    def test_unchanged_formula_without_a_bottle_block_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "Change outside bottle block"):
+            self.change_formula(already_staged=True, missing_block=True)
+
+    def test_unrelated_edit_is_rejected_even_with_matching_bottle_block(self):
+        with self.assertRaisesRegex(ValueError, "files outside .*: notes.txt"):
+            self.change_formula(already_staged=True, unrelated_edit=True)
 
     def test_change_outside_the_bottle_block_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "Change outside bottle block"):
