@@ -6,11 +6,10 @@ class Dvoratt < Formula
   license any_of: ["Apache-2.0", "MIT"]
 
   bottle do
-    root_url "https://github.com/graelo/homebrew-tap/releases/download/dvoratt-0.1.7"
-    rebuild 1
-    sha256 cellar: :any_skip_relocation, arm64_tahoe:  "480b7c19f504cacbd7365deaebe3d0137036a2a66b6729a99fb90e438983b07b"
-    sha256 cellar: :any,                 arm64_linux:  "587c508c33b200088df327223d2733b58c2e6a67b611fe9e67a008db190ee9f5"
-    sha256 cellar: :any,                 x86_64_linux: "d8489411b1beadb4185b7b5f765784aa3fa9a883b515e6b349dd44035c04c4a8"
+    root_url "https://github.com/graelo/homebrew-tap/releases/download/dvoratt-0.1.8"
+    sha256 cellar: :any_skip_relocation, arm64_tahoe:  "1448dbd17a708c33da7b90bb0aa40b61515db3a6c4e6c50da7f1309980b470f2"
+    sha256 cellar: :any,                 arm64_linux:  "9475edbb0ca9c1bdd6d4b23af6e43ba5c32c17960639f9482217cfb1c5ebba3b"
+    sha256 cellar: :any,                 x86_64_linux: "f6ff3b3450a9694ecb08a11ee6c547307273846390e8fcda84d7d9350d25845e"
   end
 
   depends_on "rust" => [:build, :test]
