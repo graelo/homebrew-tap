@@ -1,8 +1,8 @@
 class Tik < Formula
   desc "Count LLM tokens in text files"
   homepage "https://github.com/graelo/tik"
-  url "https://github.com/graelo/tik/archive/refs/tags/v0.2.1.tar.gz"
-  sha256 "b8e8759e43bda5c80859e11b836733a8b29ec83b73f0bd98ad679e9794d8aa37"
+  url "https://github.com/graelo/tik/archive/refs/tags/v0.2.2.tar.gz"
+  sha256 "d5dd374106fdfb1f8f85afc9e4135d216f65067d9448520fedb0107b3c016e59"
   license any_of: ["Apache-2.0", "MIT"]
 
   bottle do
