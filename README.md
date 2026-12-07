@@ -20,4 +20,8 @@ Formula-specific notes: [nemo-speech](docs/nemo-speech.md).
 
 The publisher uploads assets to a draft before squashing and checks that the public tag points to the verified squash commit. If a write fails, inspect the logged request, PR, draft, and tag before retrying with the **same inputs**. A retry of a merged PR can only resume its matching release; don't move a tag, overwrite assets, or create a replacement draft. Use the staged bundle before it expires (requested retention: 14 days).
 
-Cask-only PRs get macOS validation and merge normally without this publisher.
+## Cask bumps
+
+Livecheck opens cask PRs using the tap's GitHub App so CI starts without manual workflow approval. A same-repo livecheck PR that only updates existing casks' numeric versions and checksums is automatically squash-merged when `Bottle CI` is green on its exact head, the macOS check passed, and bottle staging was skipped. It never uses the bottle publisher or creates a release.
+
+Other cask PRs get macOS validation and merge normally. If the automatic path stops, inspect **Merge green cask bumps** in Actions. It will not auto-merge a stale branch or an unexpected diff; if necessary, review and merge the cask PR normally, or close it before dispatching livecheck again.
