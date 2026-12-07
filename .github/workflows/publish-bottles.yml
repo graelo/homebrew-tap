@@ -1,5 +1,9 @@
 name: Squash and publish Homebrew bottles
 on:
+  # This workflow checks out only trusted main and validates PR blobs and archives as data.
+  workflow_run: # zizmor: ignore[dangerous-triggers]
+    workflows: ['Homebrew build, test & prepare artifacts']
+    types: [completed]
   workflow_dispatch:
     inputs:
       pull_request:
@@ -26,25 +30,114 @@ on:
 permissions: {}
 
 jobs:
-  publish:
-    if: github.repository == 'graelo/homebrew-tap' && github.ref == 'refs/heads/main'
+  route:
+    if: >-
+      github.repository == 'graelo/homebrew-tap' && github.ref == 'refs/heads/main'
+      && github.event_name == 'workflow_run'
+      && github.event.workflow_run.event == 'pull_request'
+      && github.event.workflow_run.conclusion == 'success'
+      && github.event.workflow_run.head_repository.full_name == github.repository
+      && github.event.workflow_run.actor.id == 274240725
+      && (startsWith(github.event.workflow_run.head_branch, 'bump-')
+          || (startsWith(github.event.workflow_run.head_branch, 'livecheck/')
+              && !startsWith(github.event.workflow_run.head_branch, 'livecheck/casks-')))
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    outputs:
+      phase: ${{ steps.route.outputs.phase }}
+    steps:
+      - name: Check out trusted main, never the PR
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Identify a source build or staged final head
+        id: route
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ github.event.workflow_run.id }}
+          SOURCE_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: python3 scripts/auto_bottle_publish.py route --run "$SOURCE_RUN" --attempt "$SOURCE_ATTEMPT"
+
+  stage:
+    needs: route
+    if: needs.route.outputs.phase == 'stage'
     runs-on: ubuntu-latest
     concurrency:
-      group: tap-bottle-publication
+      group: tap-bottle-stage-${{ github.event.workflow_run.head_branch }}
       cancel-in-progress: false
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Check out trusted main, never the PR
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify the original bundle and replay its bottle patch
+        id: prepare
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ github.event.workflow_run.id }}
+          SOURCE_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: >-
+          python3 scripts/auto_bottle_publish.py prepare --run "$SOURCE_RUN" --attempt "$SOURCE_ATTEMPT"
+          --plan "$RUNNER_TEMP/tap-formula-stage.json"
+      - name: Generate the App token for one PR-branch commit
+        id: app-token
+        if: steps.prepare.outputs.ready == 'true'
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          client-id: ${{ secrets.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: graelo
+          repositories: homebrew-tap
+          permission-contents: write
+          permission-pull-requests: read
+      - name: Commit only the verified bottle metadata and trigger fresh PR CI
+        if: steps.prepare.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: python3 scripts/auto_bottle_publish.py commit --plan "$RUNNER_TEMP/tap-formula-stage.json"
+
+  publish:
+    needs: route
+    if: >-
+      !cancelled() && github.repository == 'graelo/homebrew-tap' && github.ref == 'refs/heads/main'
+      && (github.event_name == 'workflow_dispatch'
+          || (needs.route.result == 'success' && needs.route.outputs.phase == 'publish'))
+    runs-on: ubuntu-latest
+    concurrency:
+      group: tap-main-writer # shared with cask squashes; never race two automated main writes
+      queue: max
     permissions:
       actions: read
       checks: read
       contents: write # draft release, uploads, squash merge and publication
       pull-requests: read
     steps:
-      - name: Check out the trusted dispatch revision
+      - name: Check out trusted main, never the PR
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
 
-      - name: Verify the reviewed head, squash and publish
+      - name: Verify the green staged head, squash and publish
+        if: github.event_name == 'workflow_run'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FINAL_RUN: ${{ github.event.workflow_run.id }}
+          FINAL_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: python3 scripts/publish-bottles.py --run "$FINAL_RUN" --attempt "$FINAL_ATTEMPT"
+
+      - name: Verify the supplied inputs, squash and publish or recover
+        if: github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ inputs.pull_request }}

@@ -19,8 +19,8 @@ jobs:
       && startsWith(github.event.workflow_run.head_branch, 'livecheck/casks-')
     runs-on: ubuntu-latest
     concurrency:
-      group: merge-cask-${{ github.event.workflow_run.head_branch }}
-      cancel-in-progress: false
+      group: tap-main-writer # shared with the formula publisher
+      queue: max
     permissions:
       actions: read
       checks: read
