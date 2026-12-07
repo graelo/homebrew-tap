@@ -1,0 +1,41 @@
+name: Merge green cask bumps
+
+on:
+  # The writer checks out only trusted main, uses no caches/artifacts, and treats PR data as inert Git blobs.
+  workflow_run: # zizmor: ignore[dangerous-triggers]
+    workflows: ['Homebrew build, test & prepare artifacts']
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  squash:
+    if: >-
+      github.repository == 'graelo/homebrew-tap' && github.ref == 'refs/heads/main'
+      && github.event.workflow_run.event == 'pull_request'
+      && github.event.workflow_run.conclusion == 'success'
+      && github.event.workflow_run.head_repository.full_name == github.repository
+      && github.event.workflow_run.actor.id == 274240725
+      && startsWith(github.event.workflow_run.head_branch, 'livecheck/casks-')
+    runs-on: ubuntu-latest
+    concurrency:
+      group: merge-cask-${{ github.event.workflow_run.head_branch }}
+      cancel-in-progress: false
+    permissions:
+      actions: read
+      checks: read
+      contents: write # squash via the regular PR rules; there is no release step
+      pull-requests: read
+    steps:
+      - name: Check out trusted main, never the PR
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Verify the exact cask bump and squash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ github.event.workflow_run.id }}
+          SOURCE_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: python3 scripts/merge-cask-bumps.py --run "$SOURCE_RUN" --attempt "$SOURCE_ATTEMPT"

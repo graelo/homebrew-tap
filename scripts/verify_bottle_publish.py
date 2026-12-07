@@ -295,7 +295,9 @@ def verify_final_check(pr, workflow, head):
     require(link and check["head_sha"] == head and check["status"] == "completed" and check["conclusion"] == "success",
             f"Bottle CI has not passed on final head {head}: status={check['status']}, "
             f"conclusion={check['conclusion']}, observed head={check['head_sha']}, URL={check['details_url']}")
-    run_matches(api("actions", "runs", link[1]), workflow, pr, head)
+    run = api("actions", "runs", link[1])
+    run_matches(run, workflow, pr, head)
+    return run
 
 
 def releases_for(tag):

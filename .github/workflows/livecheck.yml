@@ -10,9 +10,13 @@ permissions: {}
 jobs:
   # Casks carry no bottles, so all bumps can travel in a single PR.
   bump-casks:
+    if: github.repository == 'graelo/homebrew-tap' && github.ref == 'refs/heads/main'
     permissions:
-      contents: write # push the bump branch
-      pull-requests: write # open the PR
+      contents: read
+      pull-requests: read
+    concurrency:
+      group: tap-cask-livecheck
+      cancel-in-progress: false
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -45,8 +49,27 @@ jobs:
             echo "has_updates=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Bump outdated casks
+      - name: Check for an existing automated cask PR
+        id: existing
         if: steps.livecheck.outputs.has_updates == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          existing=$(gh api --paginate --slurp \
+            "repos/$GITHUB_REPOSITORY/pulls?state=open&base=main&per_page=100" \
+            | jq -r --arg repo "$GITHUB_REPOSITORY" '.[][]
+              | select(.head.repo.full_name == $repo and (.head.ref | startswith("livecheck/casks-")))
+              | .number')
+          if [ -n "$existing" ]; then
+            printf 'An automatic cask PR is already open (PR number(s): %s).\n' "$existing"
+            echo 'needs_pr=false' >> "$GITHUB_OUTPUT"
+          else
+            echo 'needs_pr=true' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Bump outdated casks
+        if: steps.existing.outputs.needs_pr == 'true'
         env:
           HOMEBREW_GITHUB_API_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           OUTDATED: ${{ steps.livecheck.outputs.outdated }}
@@ -62,24 +85,35 @@ jobs:
               --write-only
           done <<< "${OUTDATED}"
 
-      - name: Create PR
-        if: steps.livecheck.outputs.has_updates == 'true'
+      - name: Generate App token for the cask PR
+        id: cask-token
+        if: steps.existing.outputs.needs_pr == 'true'
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          client-id: ${{ secrets.APP_CLIENT_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          owner: graelo
+          repositories: homebrew-tap
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Create App-authored cask PR
+        if: steps.existing.outputs.needs_pr == 'true'
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ steps.cask-token.outputs.token }}
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git"
-          branch="livecheck/$(date +%Y%m%d)"
-          git checkout -b "$branch"
-          git add Casks/
-          git commit -m "bump casks via livecheck"
-          git push -u origin "$branch"
-          gh pr create \
-            --title "Bump casks ($(date +%Y-%m-%d))" \
-            --body "Automated version bump from livecheck." \
-            --base main
+          git config user.name 'graelo-ci-bot[bot]'
+          git config user.email '274240725+graelo-ci-bot[bot]@users.noreply.github.com'
+          branch="livecheck/casks-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          git switch -c "$branch"
+          git add -- Casks/
+          git commit -m 'Bump casks via livecheck'
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' \
+            push origin "HEAD:refs/heads/$branch"
+          gh pr create --repo "$GITHUB_REPOSITORY" \
+            --title "Bump casks ($(date -u +%Y-%m-%d))" \
+            --body 'Automated cask version bump. Eligible bumps squash automatically after Bottle CI; no release is created.' \
+            --base main --head "$branch"
 
   # Keep one formula per PR so the maintainer can stage and publish its bottles.
   bump-formulae:
