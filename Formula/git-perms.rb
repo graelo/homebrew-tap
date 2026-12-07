@@ -1,8 +1,8 @@
 class GitPerms < Formula
   desc "Store and restore Unix file permissions across git operations"
   homepage "https://github.com/graelo/git-perms"
-  url "https://github.com/graelo/git-perms/archive/refs/tags/v0.0.2.tar.gz"
-  sha256 "b7442691b73a31c5ae572edcb4a79bcfd80600724014a80e8f0a4f25a4b19369"
+  url "https://github.com/graelo/git-perms/archive/refs/tags/v0.0.3.tar.gz"
+  sha256 "0843d97729174c698ad17f32fb0d8ea2b0807c847c2359bfdd1fea8687b7fd34"
   license any_of: ["Apache-2.0", "MIT"]
 
   bottle do
