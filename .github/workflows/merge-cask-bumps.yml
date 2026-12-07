@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     concurrency:
       group: tap-main-writer # shared with the formula publisher
-      queue: max
+      cancel-in-progress: false
     permissions:
       actions: read
       checks: read

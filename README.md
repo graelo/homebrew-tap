@@ -19,7 +19,7 @@ App-authored, same-repo PRs on `bump-<formula>-<version>` or `livecheck/<formula
 1. The first green `Bottle CI` run provides the original `bottle-stage-<attempt>` bundle. The publisher workflow verifies and replays its patch without running PR code, then uses the App to commit only the bottle metadata to the PR branch. The commit records the original run ID, attempt, artifact ID, digest, and its expected tree.
 2. The App commit starts PR CI again. After `Bottle CI` passes on that exact head, the publisher independently verifies the original bundle and the resulting tree. It uploads and checks the draft assets, squashes under the normal branch rules, and publishes at the returned squash SHA. No review or dispatch is needed for an eligible bump.
 
-If a newer commit moves `main` or the PR, the workflow stops rather than publishing against a different tree. Bring the recipe up to date and rebuild on the new base; never use the stale bundle. An initial run with no stage bundle does not write or publish anything. If more than one release is in flight, their merge jobs queue, but waiting in the queue does not refresh stale builds.
+If a newer commit moves `main` or the PR, the workflow stops rather than publishing against a different tree. Bring the recipe up to date and rebuild on the new base; never use the stale bundle. An initial run with no stage bundle does not write or publish anything. Cask and formula merge jobs run one at a time. GitHub keeps only one pending job for the shared lock; if a newer job supersedes it, rerun CI only if the PR is still current, or rebuild it on the new base.
 
 ### Manual publication and recovery
 
