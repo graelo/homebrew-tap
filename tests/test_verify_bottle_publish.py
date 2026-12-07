@@ -132,7 +132,7 @@ class GitPreflightTest(unittest.TestCase):
     def git(self, *args):
         return subprocess.check_output(["git", "-C", self.source, *args]).strip()
 
-    def fixture(self, *, workflow_change=False, extra_source=False):
+    def fixture(self, *, workflow_change=False, extra_source=False, existing=False):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         root = Path(temp.name)
@@ -142,10 +142,13 @@ class GitPreflightTest(unittest.TestCase):
         self.git("config", "user.name", "CI Test")
         self.git("config", "user.email", "ci@example.invalid")
         self.git("config", "commit.gpgsign", "false")
-        self.git("commit", "-qm", "base", "--allow-empty")
-        base = self.git("rev-parse", "HEAD").decode()
         path = self.source / FORMULA
         path.parent.mkdir()
+        if existing:
+            path.write_bytes(SOURCE.replace(b"src-1.0", b"src-0.9"))
+            self.git("add", FORMULA)
+        self.git("commit", "-qm", "base", "--allow-empty")
+        base = self.git("rev-parse", "HEAD").decode()
         path.write_bytes(SOURCE)
         if workflow_change:
             (self.source / "entrypoint.txt").write_text("Fixture change", encoding="utf-8")
@@ -177,6 +180,14 @@ class GitPreflightTest(unittest.TestCase):
         tag, runners, tree = VERIFY.verify_git(*args, scratch=False, remote=self.source.as_uri())
         self.assertEqual((tag, runners), (TAG, {VERIFY.MAC}))
         self.assertEqual(tree, self.git("rev-parse", "HEAD^{tree}").decode())
+
+    def test_source_only_replay_prepares_same_tree_required_at_final_ci(self):
+        directory, snapshot, final, manifest, patch = self.fixture(existing=True)
+        replay = VERIFY.replay_patch(directory, snapshot, None, manifest, patch, False, self.source.as_uri())
+        self.assertEqual((replay.source_head, replay.source_parents), (snapshot["head"], (snapshot["base"],)))
+        self.assertEqual((replay.path, replay.base_source, replay.source, replay.staged),
+                         (FORMULA, SOURCE.replace(b"src-1.0", b"src-0.9"), SOURCE, STAGED))
+        self.assertEqual(replay.tree, self.git("rev-parse", f"{final}^{{tree}}").decode())
 
     def test_final_source_change_rejected(self):
         args = self.fixture(extra_source=True)

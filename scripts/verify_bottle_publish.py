@@ -41,6 +41,19 @@ class Verified:
     runners: set[str]
 
 
+@dataclass(frozen=True)
+class ReplayedPatch:
+    tag: str
+    runners: set[str]
+    tree: str
+    path: str
+    base_source: bytes | None
+    source: bytes
+    staged: bytes
+    source_head: str
+    source_parents: tuple[str, ...]
+
+
 def require(condition, message):
     if not condition:
         raise ValueError(message)
@@ -244,7 +257,7 @@ def validate_formula(manifest, path, macos_only, before, after):
     return tag, expected_runners
 
 
-def verify_git(directory, snapshot, final_head, manifest, patch, scratch, remote=REMOTE):
+def replay_patch(directory, snapshot, final_head, manifest, patch, scratch, remote=REMOTE):
     # Use a private bare repo and index. No PR files are checked out or run.
     env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
     env.update(GIT_INDEX_FILE=str(directory / "index"), GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
@@ -258,21 +271,26 @@ def verify_git(directory, snapshot, final_head, manifest, patch, scratch, remote
 
     base, head, merge, tree = (snapshot[key] for key in ("base", "head", "merge", "tree"))
     git("init", "-q", "--bare")
-    git("fetch", "-q", "--no-tags", "--no-recurse-submodules", remote, merge, final_head)
+    revisions = (merge, final_head) if final_head is not None else (merge,)
+    git("fetch", "-q", "--no-tags", "--no-recurse-submodules", remote, *revisions)
     detector = Path(__file__).with_name("detect-runner-os.rb").resolve()
     plan = json.loads(subprocess.check_output(["ruby", detector, head, "--json", merge], cwd=directory, env=env))
     require(all(plan[key] == snapshot[key] for key in snapshot) and git("rev-parse", f"{head}^{{tree}}").decode().strip() == tree,
             "The tested tree or its parents differ from the stated up-to-date source snapshot")
     git("merge-base", "--is-ancestor", base, head)
-    git("merge-base", "--is-ancestor", head, final_head)
+    if final_head is not None:
+        git("merge-base", "--is-ancestor", head, final_head)
     require(len(plan["formulae"]) == 1 and plan["formulae"].keys() == manifest["formulae"].keys(),
             "Preflight requires exactly one changed formula and its matching manifest entry")
     path, macos_only = next(iter(plan["formulae"].items()))
     require(FORMULA.fullmatch(path), "Unsupported formula path")
     if not scratch:
         require(changes(base, merge) == {path}, "Publishing requires a formula-only PR; other changes must land separately")
-    require(git("ls-tree", tree, "--", path).startswith((b"100644 blob ", b"100755 blob ")),
-            "The recipe is not a regular Git blob")
+    entry = git("ls-tree", tree, "--", path)
+    require(entry.startswith((b"100644 blob ", b"100755 blob ")), "The recipe is not a regular Git blob")
+    base_entry = git("ls-tree", base, "--", path)
+    base_source = git("show", f"{base}:{path}") if base_entry.startswith(b"100644 blob ") and entry.startswith(b"100644 blob ") else None
+    source_parents = tuple(git("rev-list", "--parents", "-1", head).decode().split()[1:])
 
     git("read-tree", tree)
     git("apply", "--cached", "--whitespace=nowarn", "-", data=patch)
@@ -281,9 +299,15 @@ def verify_git(directory, snapshot, final_head, manifest, patch, scratch, remote
             "Patch does not solely edit the expected formula content")
     before, after = (git("show", f"{revision}:{path}") for revision in (tree, staged_tree))
     tag, runners = validate_formula(manifest, path, macos_only, before, after)
-    require(git("rev-parse", f"{final_head}^{{tree}}").decode().strip() == staged_tree,
-            "The final PR tree does not equal the original tested tree plus its bottle patch")
-    return tag, runners, staged_tree
+    if final_head is not None:
+        require(git("rev-parse", f"{final_head}^{{tree}}").decode().strip() == staged_tree,
+                "The final PR tree does not equal the original tested tree plus its bottle patch")
+    return ReplayedPatch(tag, runners, staged_tree, path, base_source, before, after, head, source_parents)
+
+
+def verify_git(directory, snapshot, final_head, manifest, patch, scratch, remote=REMOTE):
+    replay = replay_patch(directory, snapshot, final_head, manifest, patch, scratch, remote)
+    return replay.tag, replay.runners, replay.tree
 
 
 def verify_final_check(pr, workflow, head):
@@ -331,7 +355,8 @@ def verify_open_pr(args, verified):
             f"Target {base['ref']} moved: expected {verified.base_sha}; ref is {live_base}, PR base is {base['sha']}")
 
 
-def inspect_candidate(args, directory, pr, *, recovering=False):
+def inspect_patch(args, directory, pr, *, recovering=False, source_only=False):
+    require(not source_only or (not recovering and not args.scratch), "Staging requires an open production PR")
     attempt_path = ("actions", "runs", str(args.run), "attempts", str(args.attempt))
     base, _ = checkout_scope(pr, args, recovering)
     workflow = api("actions", "workflows", "tests.yml")
@@ -347,14 +372,24 @@ def inspect_candidate(args, directory, pr, *, recovering=False):
         github_call("GET", f"repos/{REPO}/" + "/".join((*artifact_path, "zip")), output=stream)
     manifest, patch = verify_zip(bundle, artifact)
     snapshot = manifest_matches(manifest, args, run["head_sha"], None if recovering else base["sha"])
-    tag, runners, tree = verify_git(directory, snapshot, args.head_sha, manifest, patch, args.scratch)
-    expected_jobs = {"stage-bottles", "Bottle CI", *(f"test-bot ({runner})" for runner in runners)}
+    if source_only:
+        require(args.head_sha == snapshot["head"], "Staging requires CI on the current source head")
+    replay = replay_patch(directory, snapshot, None if source_only else args.head_sha, manifest, patch, args.scratch)
+    expected_jobs = {"stage-bottles", "Bottle CI", *(f"test-bot ({runner})" for runner in replay.runners)}
     require(expected_jobs <= {job["name"] for job in jobs if job["conclusion"] == "success"},
             "The selected attempt is missing a successful stage, gate or required runner job")
     if not recovering:
-        verify_final_check(pr, workflow, args.head_sha)
+        final_run = verify_final_check(pr, workflow, args.head_sha)
+        if source_only:
+            require((final_run["id"], final_run["run_attempt"]) == (args.run, args.attempt),
+                    "The original bundle must come from the canonical green run and attempt on the source head")
     assets = {asset["filename"]: asset["sha256"] for asset in manifest["assets"]}
-    return Verified(tag, snapshot["base"], tree, bundle, artifact["digest"], assets, runners)
+    verified = Verified(replay.tag, snapshot["base"], replay.tree, bundle, artifact["digest"], assets, replay.runners)
+    return verified, replay
+
+
+def inspect_candidate(args, directory, pr, *, recovering=False):
+    return inspect_patch(args, directory, pr, recovering=recovering)[0]
 
 
 def preflight(args, directory):

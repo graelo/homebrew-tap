@@ -1,5 +1,6 @@
 """Publish one verified formula by staging a draft, squashing, and pinning the tag."""
 
+import argparse
 import json
 import os
 import shutil
@@ -9,6 +10,7 @@ import zipfile
 from pathlib import Path
 from urllib.parse import quote
 
+import auto_bottle_publish as auto
 import verify_bottle_publish as preflight
 from verify_bottle_publish import COMMIT, REPO, require
 
@@ -168,9 +170,9 @@ def complete_publication(gh, args, checked, *, recovering):
 
 
 def require_write_context(env, root):
-    require(env.get("GITHUB_ACTIONS") == "true" and env.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
+    require(env.get("GITHUB_ACTIONS") == "true" and env.get("GITHUB_EVENT_NAME") in {"workflow_dispatch", "workflow_run"}
             and env.get("GITHUB_REPOSITORY") == REPO and env.get("GITHUB_REF") == "refs/heads/main"
-            and env.get("GITHUB_WORKFLOW_REF") == f"{REPO}/.github/workflows/publish-bottles.yml@refs/heads/main"
+            and env.get("GITHUB_WORKFLOW_REF") == auto.WORKFLOW_REF
             and env.get("GH_TOKEN"), "Writes require the dedicated main-branch publish workflow and its job token")
     legacy = ("publish.yml", "auto-label-pr-pull.yml")
     require(not any((root / ".github/workflows" / name).exists() for name in legacy),
@@ -178,16 +180,38 @@ def require_write_context(env, root):
 
 
 def main():
-    parser, args = preflight.arguments(__doc__)
+    automatic = os.environ.get("GITHUB_EVENT_NAME") == "workflow_run"
+    if automatic:
+        parser = argparse.ArgumentParser(description=__doc__)
+        auto.event_arguments(parser)
+        event = parser.parse_args()
+        auto.positive_event(parser, event)
+        label = f"triggering run {event.run} attempt {event.attempt}"
+    else:
+        parser, args = preflight.arguments(__doc__)
+        label = f"PR #{args.pr}, run {args.run} attempt {args.attempt}, artifact {args.artifact}"
     gh = None
     try:
         require_write_context(os.environ, Path(__file__).resolve().parents[1])
-        checkpoint(f"Checking PR #{args.pr} at {args.head_sha}; source run {args.run} attempt {args.attempt}, artifact {args.artifact}")
         gh = GitHub()
-        pr = gh.pr(args.pr)
-        recovering = pr.get("merged", False)
+        final = None
+        if automatic:
+            final = auto.candidate(event.run, event.attempt)
+            if final is None:
+                return  # the triggering head went stale or the PR closed while waiting
+            require(final.receipt is not None, "Refusing to publish an unstaged automatic PR")
+            args = final.receipt.args(final.head)
+            pr = final.pr
+        else:
+            pr = gh.pr(args.pr)
+        label = f"PR #{args.pr}, run {args.run} attempt {args.attempt}, artifact {args.artifact}"
+        checkpoint(f"Checking {label} at {args.head_sha}")
+        recovering = not automatic and pr.get("merged", False)
         with tempfile.TemporaryDirectory(prefix="tap-publish-") as temp:
-            checked = preflight.inspect_candidate(args, Path(temp), pr, recovering=recovering)
+            if automatic:
+                checked = auto.verify_publication(final, args, Path(temp))
+            else:
+                checked = preflight.inspect_candidate(args, Path(temp), pr, recovering=recovering)
             release_id, sha = complete_publication(gh, args, checked, recovering=recovering)
         print(f"Verified PR #{args.pr} squash {sha} and release {release_id} ({checked.tag}).")
     except (OSError, KeyError, TypeError, ValueError, zipfile.BadZipFile, subprocess.CalledProcessError) as error:
@@ -195,8 +219,7 @@ def main():
         if gh is not None and gh.last_write:
             recovery = (f"Last write attempted: {preflight.safe_text(gh.last_write)}. "
                         "Inspect the PR, draft and tag before retrying the same inputs.")
-        parser.exit(1, f"Publish stopped for PR #{args.pr}, run {args.run} attempt {args.attempt}, "
-                       f"artifact {args.artifact}: {preflight.safe_text(error)}\n{recovery}\n")
+        parser.exit(1, f"Publish stopped for {label}: {preflight.safe_text(error)}\n{recovery}\n")
 
 
 if __name__ == "__main__":

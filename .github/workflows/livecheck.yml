@@ -115,8 +115,9 @@ jobs:
             --body 'Automated cask version bump. Eligible bumps squash automatically after Bottle CI; no release is created.' \
             --base main --head "$branch"
 
-  # Keep one formula per PR so the maintainer can stage and publish its bottles.
+  # Keep one formula per PR so its bottles can be verified and published together.
   bump-formulae:
+    if: github.repository == 'graelo/homebrew-tap' && github.ref == 'refs/heads/main'
     # Use the App token so the PR can trigger tests.yml unattended.
     permissions:
       contents: read
@@ -201,6 +202,6 @@ jobs:
             git push -u origin "$branch"
             gh pr create \
               --title "$formula $version" \
-              --body "Automated version bump from livecheck. See the tap README for staging, review, and manual publication." \
+              --body "Automated version bump from livecheck. Eligible bumps stage and publish after Bottle CI; see the tap README for details and manual recovery." \
               --base main
           done <<< "${OUTDATED}"
