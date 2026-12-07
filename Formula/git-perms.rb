@@ -6,10 +6,10 @@ class GitPerms < Formula
   license any_of: ["Apache-2.0", "MIT"]
 
   bottle do
-    root_url "https://github.com/graelo/homebrew-tap/releases/download/git-perms-0.0.2"
-    sha256 cellar: :any_skip_relocation, arm64_sequoia: "37bdbefd2a74e29412d3f37c7de63c4dcbc74e7473371b03be8069abf154f1c8"
-    sha256 cellar: :any,                 arm64_linux:   "c6fced3096826749fda562122912a3e962108b241e5ddd175989dfe488b73fcc"
-    sha256 cellar: :any,                 x86_64_linux:  "474a5446f79e5bb711d7a6ac29b66147740a097991f5ee9f6a7c84b0f34f2f68"
+    root_url "https://github.com/graelo/homebrew-tap/releases/download/git-perms-0.0.3"
+    sha256 cellar: :any_skip_relocation, arm64_tahoe:  "4451e0f960f1e6f44264acd644c4bcadc252fdaaeca175c3e4ef6b4a8100d313"
+    sha256 cellar: :any,                 arm64_linux:  "53ba414f82d8e1b238fe05e86967826b29fc13528348222b24f37294bf0b3dac"
+    sha256 cellar: :any,                 x86_64_linux: "d834b51099183cbc5001509ae0190d2312b980df4e7f7185064e0501f4cf4fdf"
   end
 
   depends_on "rust" => :build
