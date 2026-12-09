@@ -1,8 +1,8 @@
 class AtuinRustls < Formula
   desc "Improved shell history for zsh, bash, fish and nushell (rustls TLS backend)"
   homepage "https://atuin.sh/"
-  url "https://github.com/atuinsh/atuin/releases/download/v18.26.0/source.tar.gz"
-  sha256 "65e6519b521220976867d5dedd00b38ba1fdf6a5109ade08c4225d62b3ec344a"
+  url "https://github.com/atuinsh/atuin/releases/download/v18.27.0/source.tar.gz"
+  sha256 "651c85e071d5cb0c49ec30b2b52b79b166a7d3e7d1693662fadd16ad9ada913a"
   license "MIT"
 
   livecheck do
@@ -11,8 +11,8 @@ class AtuinRustls < Formula
   end
 
   bottle do
-    root_url "https://github.com/graelo/homebrew-tap/releases/download/atuin-rustls-18.26.0"
-    sha256 cellar: :any_skip_relocation, arm64_tahoe: "f564a7c6d4fac32b29c992f4fd9c3496a119757c834ba40690cf6afc7190c090"
+    root_url "https://github.com/graelo/homebrew-tap/releases/download/atuin-rustls-18.27.0"
+    sha256 cellar: :any_skip_relocation, arm64_tahoe: "ec7c3b201c9c65d4f704c42d37daaadb7c9baef83eb8ea8575d9de8ce99fc469"
   end
 
   depends_on "pkgconf" => :build
