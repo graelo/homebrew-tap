@@ -1,8 +1,8 @@
 class GhBoard < Formula
   desc "Fast terminal dashboard for GitHub PRs, issues, and notifications"
   homepage "https://github.com/graelo/gh-board"
-  url "https://github.com/graelo/gh-board/archive/refs/tags/v0.18.4.tar.gz"
-  sha256 "c309b5a55cf29a04def5beb412b1d7af784c2cc32a3c5daa28d63f32deb5b4fa"
+  url "https://github.com/graelo/gh-board/archive/refs/tags/v0.18.5.tar.gz"
+  sha256 "26a3cbf8c02d6fc9f86a50c53cf1ea19818834668823016637d8b98d80ee37ba"
   license any_of: ["Apache-2.0", "MIT"]
 
   bottle do
