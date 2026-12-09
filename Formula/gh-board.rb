@@ -6,10 +6,10 @@ class GhBoard < Formula
   license any_of: ["Apache-2.0", "MIT"]
 
   bottle do
-    root_url "https://github.com/graelo/homebrew-tap/releases/download/gh-board-0.18.4"
-    sha256 cellar: :any_skip_relocation, arm64_tahoe:  "d0159f8d37a736889f04e59cea78899d4f1b89956bf4cd78019afe7528a691ae"
-    sha256 cellar: :any,                 arm64_linux:  "d2437b017cdd458d90fb02507a57584a826a73eab72cb89f6b214e1b0f7b6d2f"
-    sha256 cellar: :any,                 x86_64_linux: "37085a0d4e1d34e497e70c924d432ae928d9234e145da7bbf513562b65a4b0b9"
+    root_url "https://github.com/graelo/homebrew-tap/releases/download/gh-board-0.18.5"
+    sha256 cellar: :any_skip_relocation, arm64_tahoe:  "9b0ca51eb0b0e1e389144aa5183ab32d5f64ebab3112113a74682b49ad8ba8e4"
+    sha256 cellar: :any,                 arm64_linux:  "b90fd97c092010752d7e3f8bef8f29c2e2fe8a229a24070ce025a4fed298b505"
+    sha256 cellar: :any,                 x86_64_linux: "666fa0eebc3b3a98c007c1ce3e4b56c666fa3d37ae4cb03b1a271732621d81fb"
   end
 
   depends_on "rust" => :build
