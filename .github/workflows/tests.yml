@@ -8,6 +8,11 @@ on:
 permissions: {}
 
 jobs:
+  workflow-syntax:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/actionlint.yml # zizmor: ignore[self-repository] documented same-commit reusable workflow syntax
+
   detect-runner-os:
     permissions:
       contents: read
@@ -165,12 +170,13 @@ jobs:
 
   bottle-ci:
     name: Bottle CI
-    needs: [detect-runner-os, test-bot, stage-bottles]
+    needs: [workflow-syntax, detect-runner-os, test-bot, stage-bottles]
     if: ${{ always() && github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     steps:
-      - name: Require successful detection and all selected builds
+      - name: Require successful syntax checks, detection and all selected builds
         env:
+          WORKFLOW_SYNTAX: ${{ needs.workflow-syntax.result }}
           DETECTION_RESULT: ${{ needs.detect-runner-os.result }}
           MACOS_ONLY: ${{ needs.detect-runner-os.outputs.macos-only }}
           BUILD_RESULT: ${{ needs.test-bot.result }}
@@ -178,6 +184,10 @@ jobs:
           HAS_FORMULAE: ${{ needs.detect-runner-os.outputs.has-formulae }}
           BASE_REF: ${{ github.base_ref }}
         run: |
+          if [[ "$WORKFLOW_SYNTAX" != success ]]; then
+            echo "::error::Workflow syntax checks did not succeed ($WORKFLOW_SYNTAX)."
+            exit 1
+          fi
           if [[ "$DETECTION_RESULT" != success || ( "$MACOS_ONLY" != true && "$MACOS_ONLY" != false ) || ( "$HAS_FORMULAE" != true && "$HAS_FORMULAE" != false ) ]]; then
             echo "::error::Runner detection did not produce a valid plan ($DETECTION_RESULT)."
             exit 1
