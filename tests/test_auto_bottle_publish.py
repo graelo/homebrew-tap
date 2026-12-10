@@ -74,13 +74,28 @@ class SourceEligibilityTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             AUTO.validate_recipe(good, base=BASE, branch="bump-example-0.2.11")
 
-    def test_stale_foreign_human_or_mixed_prs_cant_be_written(self):
+    def test_stale_foreign_or_unapproved_prs_cant_be_written(self):
         self.assertEqual(AUTO.require_pr(pr(), 302, BRANCH, FINAL, base=BASE), BASE)
         for changes in ({"state": "closed"}, {"draft": True}, {"changed_files": 2}, {"user": pr()["user"] | {"id": 9}},
                         {"head": pr()["head"] | {"sha": SOURCE}}, {"head": pr()["head"] | {"repo": {"full_name": "other/tap"}}},
                         {"base": pr()["base"] | {"sha": TREE}}):
             with self.subTest(changes=changes), self.assertRaises(ValueError):
                 AUTO.require_pr(pr(**changes), 302, BRANCH, FINAL, base=BASE)
+
+
+class BumpIdentityTest(unittest.TestCase):
+    def test_verified_maintainer_can_update_an_app_bump_or_open_their_own(self):
+        maintainer = {"id": AUTO.MAINTAINER_ID, "type": "User", "login": "renamed-account"}
+        self.assertEqual(AUTO.require_pr(pr(user=maintainer), 302, BRANCH, FINAL), BASE)
+        AUTO.require_run_actor({"actor": maintainer, "triggering_actor": {"id": 9}})
+        AUTO.require_run_actor({"actor": pr()["user"]})
+
+    def test_login_and_rerun_actor_do_not_authorize_an_underlying_run(self):
+        untrusted = {"id": 9, "type": "User", "login": "graelo"}
+        maintainer = untrusted | {"id": AUTO.MAINTAINER_ID}
+        with self.assertRaisesRegex(ValueError, "not initiated"):
+            AUTO.require_run_actor({"actor": untrusted, "triggering_actor": maintainer})
+        self.assertFalse(AUTO.authorized(maintainer | {"type": "Bot"}))
 
 
 class ReceiptTest(unittest.TestCase):
@@ -98,7 +113,10 @@ class ReceiptTest(unittest.TestCase):
             with self.subTest(changes=changes), self.assertRaises(ValueError):
                 AUTO.commit_receipt(commit(**changes), pr(), FINAL)
         with self.assertRaises(ValueError):
-            AUTO.commit_receipt(commit(), pr(base=pr()["base"] | {"sha": TREE}), FINAL)
+            AUTO.commit_receipt(commit(), pr(number=99), FINAL)
+
+    def test_receipt_still_binds_original_build_when_main_moves(self):
+        self.assertEqual(AUTO.commit_receipt(commit(), pr(base=pr()["base"] | {"sha": TREE}), FINAL), RECEIPT)
 
     def test_receipt_rejects_noncanonical_values(self):
         for changes in ({"artifact": 0}, {"attempt": True}, {"run": "123"}, {"tree": "main"}, {"digest": "sha256:wrong"}):

@@ -39,6 +39,8 @@ class Verified:
     bundle_digest: str
     assets: dict[str, str]
     runners: set[str]
+    path: str | None = None
+    source_head: str | None = None
 
 
 @dataclass(frozen=True)
@@ -52,6 +54,10 @@ class ReplayedPatch:
     staged: bytes
     source_head: str
     source_parents: tuple[str, ...]
+
+
+class SourceBehindBuild(ValueError):
+    """The tested synthetic merge included a newer base than the source head."""
 
 
 def require(condition, message):
@@ -275,9 +281,15 @@ def replay_patch(directory, snapshot, final_head, manifest, patch, scratch, remo
     git("fetch", "-q", "--no-tags", "--no-recurse-submodules", remote, *revisions)
     detector = Path(__file__).with_name("detect-runner-os.rb").resolve()
     plan = json.loads(subprocess.check_output(["ruby", detector, head, "--json", merge], cwd=directory, env=env))
-    require(all(plan[key] == snapshot[key] for key in snapshot) and git("rev-parse", f"{head}^{{tree}}").decode().strip() == tree,
-            "The tested tree or its parents differ from the stated up-to-date source snapshot")
-    git("merge-base", "--is-ancestor", base, head)
+    require(all(plan[key] == snapshot[key] for key in snapshot), "The tested tree or its parents differ from the stated snapshot")
+    try:
+        git("merge-base", "--is-ancestor", base, head)
+    except subprocess.CalledProcessError as error:
+        if error.returncode != 1:
+            raise
+        raise SourceBehindBuild("The source head did not contain the tested base") from error
+    require(git("rev-parse", f"{head}^{{tree}}").decode().strip() == tree,
+            "The tested tree differs from the original source head")
     if final_head is not None:
         git("merge-base", "--is-ancestor", head, final_head)
     require(len(plan["formulae"]) == 1 and plan["formulae"].keys() == manifest["formulae"].keys(),
@@ -371,7 +383,9 @@ def inspect_patch(args, directory, pr, *, recovering=False, source_only=False):
     with bundle.open("wb") as stream:
         github_call("GET", f"repos/{REPO}/" + "/".join((*artifact_path, "zip")), output=stream)
     manifest, patch = verify_zip(bundle, artifact)
-    snapshot = manifest_matches(manifest, args, run["head_sha"], None if recovering else base["sha"])
+    # The bundle is replayed against its immutable build snapshot. The current
+    # production base is checked separately, when constructing the integration tree.
+    snapshot = manifest_matches(manifest, args, run["head_sha"], base["sha"] if args.scratch else None)
     if source_only:
         require(args.head_sha == snapshot["head"], "Staging requires CI on the current source head")
     replay = replay_patch(directory, snapshot, None if source_only else args.head_sha, manifest, patch, args.scratch)
@@ -384,7 +398,8 @@ def inspect_patch(args, directory, pr, *, recovering=False, source_only=False):
             require((final_run["id"], final_run["run_attempt"]) == (args.run, args.attempt),
                     "The original bundle must come from the canonical green run and attempt on the source head")
     assets = {asset["filename"]: asset["sha256"] for asset in manifest["assets"]}
-    verified = Verified(replay.tag, snapshot["base"], replay.tree, bundle, artifact["digest"], assets, replay.runners)
+    verified = Verified(replay.tag, snapshot["base"], replay.tree, bundle, artifact["digest"], assets,
+                        replay.runners, replay.path, replay.source_head)
     return verified, replay
 
 
@@ -395,11 +410,18 @@ def inspect_candidate(args, directory, pr, *, recovering=False):
 def preflight(args, directory):
     verified = inspect_candidate(args, directory, api("pulls", str(args.pr)))
     require_unused_release(verified.tag)
-    verify_open_pr(args, verified)
+    if args.scratch:
+        verify_open_pr(args, verified)
+    else:
+        from bottle_integration import candidate, live_base
+
+        checkout_scope(api("pulls", str(args.pr)), args)
+        landing = candidate(verified, args.head_sha, live_base())
+        print(f"Integration candidate: base {landing.base}, tree {landing.tree}")
     return verified
 
 
-def arguments(description, *, allow_scratch=False):
+def arguments(description, *, allow_scratch=False, argv=None):
     parser = argparse.ArgumentParser(description=description)
     for arg in ("pr", "run", "attempt", "artifact"):
         parser.add_argument(f"--{arg}", type=int, required=True)
@@ -407,7 +429,7 @@ def arguments(description, *, allow_scratch=False):
     parser.set_defaults(scratch=False)
     if allow_scratch:
         parser.add_argument("--scratch", action="store_true", help="rehearse on an unlabeled draft targeting the scratch base")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if min(args.pr, args.run, args.attempt, args.artifact) <= 0 or not COMMIT.fullmatch(args.head_sha):
         parser.error("Expected positive PR, run, attempt and artifact IDs and a full final head SHA")
     return parser, args

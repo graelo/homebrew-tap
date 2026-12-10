@@ -189,6 +189,19 @@ class GitPreflightTest(unittest.TestCase):
                          (FORMULA, SOURCE.replace(b"src-1.0", b"src-0.9"), SOURCE, STAGED))
         self.assertEqual(replay.tree, self.git("rev-parse", f"{final}^{{tree}}").decode())
 
+    def test_source_on_an_older_base_needs_a_refresh_not_a_patch(self):
+        work, snapshot, _, metadata, patch = self.fixture(existing=True)
+        self.git("checkout", "-qb", "newer-main", snapshot["base"])
+        (self.source / "unrelated.txt").write_text("unrelated change", encoding="utf-8")
+        self.git("add", "unrelated.txt")
+        self.git("commit", "-qm", "newer main")
+        latest = self.git("rev-parse", "HEAD").decode()
+        self.git("merge", "--no-edit", "--no-ff", snapshot["head"])
+        snapshot.update(base=latest, merge=self.git("rev-parse", "HEAD").decode(),
+                        tree=self.git("rev-parse", "HEAD^{tree}").decode())
+        with self.assertRaisesRegex(VERIFY.SourceBehindBuild, "did not contain the tested base"):
+            VERIFY.replay_patch(work, snapshot, None, metadata, patch, False, self.source.as_uri())
+
     def test_final_source_change_rejected(self):
         args = self.fixture(extra_source=True)
         with self.assertRaisesRegex(ValueError, "final PR tree does not equal"):

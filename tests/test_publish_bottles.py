@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "publish-bottles.py"
 with patch.object(sys, "path", [str(SCRIPT.parent), *sys.path]):
@@ -57,6 +57,63 @@ class PublicationInvariantTest(unittest.TestCase):
         self.assertEqual(cached["bundle_digest"], CHECKED.bundle_digest)
         next_inputs = SimpleNamespace(**(vars(ARGS) | {"artifact": ARGS.artifact + 1}))
         self.assertNotEqual(PUBLISH.receipt(next_inputs, CHECKED), receipt)
+
+    def test_build_and_integration_are_recorded_separately_and_v1_can_recover(self):
+        landing = PUBLISH.integration.Integration("d" * 40, "e" * 40)
+        body = PUBLISH.receipt(ARGS, CHECKED, landing)
+        data = json.loads(body.splitlines()[-2])
+        self.assertEqual((data["base_sha"], data["tree"]), (BASE, TREE))
+        self.assertEqual(data["integration"], {"base": landing.base, "tree": landing.tree})
+        self.assertEqual(PUBLISH.recorded_integration(ARGS, CHECKED, body), landing)
+        self.assertEqual(PUBLISH.recorded_integration(ARGS, CHECKED, PUBLISH.receipt(ARGS, CHECKED)),
+                         PUBLISH.integration.Integration(BASE, TREE))
+        with self.assertRaisesRegex(ValueError, "does not match"):
+            PUBLISH.recorded_integration(ARGS, CHECKED, body.replace('"artifact": 15', '"artifact": 16'))
+
+    def landing_fixture(self):
+        landing = PUBLISH.integration.Integration("d" * 40, "e" * 40)
+        sha = "f" * 40
+        repo = {"full_name": PUBLISH.REPO}
+        pr = {"state": "open", "draft": False, "labels": [],
+              "base": {"ref": "main", "sha": BASE, "repo": repo}, "head": {"sha": HEAD, "repo": repo}}
+        args = SimpleNamespace(**(vars(ARGS) | {"scratch": False}))
+        gh = Mock()
+        gh.live_base.return_value = landing.base
+        gh.releases_for.return_value = []
+        gh.tag_commit.return_value = None
+        gh.pr.side_effect = [pr, pr, pr | {"state": "closed", "merged": True, "merge_commit_sha": sha}]
+        gh.draft.return_value = {"id": 17, "draft": True}
+        gh.squash.return_value = {"sha": sha, "merged": True}
+        gh.commit.return_value = {"sha": sha, "parents": [{"sha": landing.base}], "tree": {"sha": landing.tree}}
+        gh.compare_main.return_value = "ahead"
+        asset, checksum = next(iter(ASSETS.items()))
+        release = self.release() | {"body": PUBLISH.receipt(args, CHECKED, landing)}
+        complete = release | {"assets": [{"name": asset, "digest": f"sha256:{checksum}", "state": "uploaded"}]}
+        gh.release.side_effect = [release, complete, complete, complete | {"draft": False}]
+        return gh, args, landing, sha
+
+    def test_unrelated_pr_base_metadata_cannot_override_the_landing_tree(self):
+        gh, args, landing, sha = self.landing_fixture()
+        gh.tag_commit.side_effect = [None, None, None, sha]
+        self.assertEqual(PUBLISH.complete_publication(gh, args, CHECKED, recovering=False, candidate=landing), (17, sha))
+        gh.squash.assert_called_once_with(ARGS.pr, HEAD)
+        gh.publish.assert_called_once_with(17, sha)
+
+    def test_base_race_after_the_premerge_check_keeps_the_release_private(self):
+        gh, args, landing, sha = self.landing_fixture()
+        gh.commit.return_value["parents"] = [{"sha": "0" * 40}]
+        with self.assertRaisesRegex(ValueError, "Do not publish"):
+            PUBLISH.complete_publication(gh, args, CHECKED, recovering=False, candidate=landing)
+        gh.squash.assert_called_once()
+        gh.publish.assert_not_called()
+
+    def test_base_moves_during_upload_do_not_squash(self):
+        gh, args, landing, _ = self.landing_fixture()
+        gh.live_base.side_effect = [landing.base, "0" * 40]
+        with self.assertRaisesRegex(ValueError, "Main moved after integration"):
+            PUBLISH.complete_publication(gh, args, CHECKED, recovering=False, candidate=landing)
+        gh.squash.assert_not_called()
+        gh.publish.assert_not_called()
 
     def release(self):
         return {"id": 17, "tag_name": CHECKED.tag, "draft": True, "body": PUBLISH.receipt(ARGS, CHECKED), "assets": []}

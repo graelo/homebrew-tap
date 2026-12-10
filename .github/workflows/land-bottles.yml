@@ -1,0 +1,165 @@
+name: Integrate and publish a bottle bundle
+on:
+  workflow_call:
+    secrets:
+      app-client-id:
+        required: true
+      app-private-key:
+        required: true
+
+permissions: {}
+
+env:
+  TAP_FINAL_RUN: ${{ github.event.workflow_run.id }}
+  TAP_FINAL_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+  PR_NUMBER: ${{ github.event.inputs.pull_request }}
+  HEAD_SHA: ${{ github.event.inputs.head_sha }}
+  BUILD_RUN: ${{ github.event.inputs.build_run }}
+  BUILD_ATTEMPT: ${{ github.event.inputs.build_attempt }}
+  STAGE_ARTIFACT: ${{ github.event.inputs.stage_artifact }}
+
+jobs:
+  plan:
+    if: >-
+      github.repository == 'graelo/homebrew-tap' && github.ref == 'refs/heads/main'
+      && github.workflow_ref == 'graelo/homebrew-tap/.github/workflows/publish-bottles.yml@refs/heads/main'
+      && (github.event_name == 'workflow_run' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      pull-requests: read
+    outputs:
+      phase: ${{ steps.plan.outputs.phase }}
+      base: ${{ steps.plan.outputs.base }}
+      tree: ${{ steps.plan.outputs.tree }}
+      runners: ${{ steps.plan.outputs.runners }}
+    steps:
+      - name: Check out trusted main, never the PR
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify the original build and determine the integration tree
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAP_PUBLISH_MODE: plan
+        run: python3 scripts/publish-bottles.py
+
+  smoke:
+    needs: plan
+    if: needs.plan.outputs.phase == 'smoke'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(needs.plan.outputs.runners || '[]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      pull-requests: read
+    steps:
+      # Homebrew makes the tap a symlink to the workspace. Set it up first,
+      # then copy the pinned verifier out before switching the disposable tap.
+      - name: Set up Homebrew
+        id: brew
+        uses: Homebrew/actions/setup-homebrew@b4c226ae32acab42c7c2c0745ad224a1e9958022 # 2026.11.30.1
+        with:
+          brew-gh-api-token: ''
+      - name: Check out trusted main, never the PR
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Isolate the trusted verification code
+        run: |
+          mkdir "$RUNNER_TEMP/trusted-publisher"
+          cp -R scripts .github "$RUNNER_TEMP/trusted-publisher"
+      - name: Verify the integration tree and select the original bottle
+        id: select
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAP_PUBLISH_MODE: smoke
+          TAP_INTEGRATION_BASE: ${{ needs.plan.outputs.base }}
+          TAP_INTEGRATION_TREE: ${{ needs.plan.outputs.tree }}
+          TAP_BOTTLE_RUNNER: ${{ matrix.os }}
+          TAP_HOMEBREW_REPO: ${{ steps.brew.outputs.repository-path }}
+        run: python3 "$RUNNER_TEMP/trusted-publisher/scripts/publish-bottles.py"
+      - name: Pour the original bottle and test it against the integrated tap
+        shell: bash
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+          FORMULA: ${{ steps.select.outputs.formula }}
+          BOTTLE: ${{ steps.select.outputs.bottle }}
+        run: |
+          unset HOMEBREW_GITHUB_API_TOKEN
+          brew trust graelo/tap
+          brew install --only-dependencies --include-test "$FORMULA"
+          test -z "$(brew list --versions "$FORMULA")"
+          brew install "$BOTTLE"
+          brew info --json=v2 "$FORMULA" | python3 -c 'import json, sys; (keg,) = json.load(sys.stdin)["formulae"][0]["installed"]; sys.exit(0 if keg["poured_from_bottle"] else "Expected a poured bottle")'
+          brew test "$FORMULA"
+
+  refresh:
+    needs: plan
+    if: needs.plan.outputs.phase == 'refresh'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Check out trusted main, never the PR
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Generate the App token for one leased bump-branch update
+        id: app-token
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          client-id: ${{ secrets.app-client-id }}
+          private-key: ${{ secrets.app-private-key }}
+          owner: graelo
+          repositories: homebrew-tap
+          permission-contents: write
+      - name: Move the source-only bump to current main and trigger a fresh build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAP_REFRESH_TOKEN: ${{ steps.app-token.outputs.token }}
+          TAP_PUBLISH_MODE: refresh
+        run: python3 scripts/publish-bottles.py
+
+  publish:
+    needs: [plan, smoke]
+    if: >-
+      !cancelled() && needs.plan.result == 'success'
+      && ((needs.plan.outputs.phase == 'smoke' && needs.smoke.result == 'success')
+          || (needs.smoke.result == 'skipped'
+              && (needs.plan.outputs.phase == 'publish' || needs.plan.outputs.phase == 'recover')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      checks: read
+      contents: write # draft release, uploads, squash merge and publication
+      pull-requests: read
+    steps:
+      - name: Check out trusted main, never the PR
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify the landing candidate, squash and publish or recover
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAP_INTEGRATION_BASE: ${{ needs.plan.outputs.base }}
+          TAP_INTEGRATION_TREE: ${{ needs.plan.outputs.tree }}
+        run: python3 scripts/publish-bottles.py
