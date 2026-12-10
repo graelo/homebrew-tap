@@ -23,6 +23,8 @@ Builds can run in parallel. Cask and formula landing jobs share a queue, includi
 
 If a separate writer moves `main` during the final check, re-run **all jobs** in the publisher to check a fresh candidate. If the squash already happened but its parent or tree did not match, inspect the private draft and repair forward; don't publish or move a tag manually. For a failed partial `Bottle CI` retry, use **Re-run all jobs** so staging has artifacts from the same attempt.
 
+New releases include GitHub artifact attestations for each bottle archive. See [Verifying published bottles](docs/bottle-attestations.md) for the `gh attestation verify` command and provenance fields.
+
 ### Manual publication and recovery
 
 1. Use a same-repo PR to `main` that changes one formula and nothing else. Bring it up to date with `main` before building. Wait for `Bottle CI`, then record the build run ID, attempt, and exact `bottle-stage-<attempt>` artifact ID.
