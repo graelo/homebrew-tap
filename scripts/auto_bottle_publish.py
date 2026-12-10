@@ -1,4 +1,4 @@
-"""Select an App-authored formula bump and bind its two CI runs with a staging commit."""
+"""Select an authorized formula bump and bind its two CI runs with a staging commit."""
 
 import argparse
 import base64
@@ -12,21 +12,18 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from types import SimpleNamespace
 
+import bottle_integration as integration
 import verify_bottle_publish as verify
+from bottle_integration import MAX_FORMULA, numeric_version, recipe_parts
 from verify_bottle_publish import COMMIT, FORMULA, REPO, api, require, safe_text
 
 WORKFLOW_REF = f"{REPO}/.github/workflows/publish-bottles.yml@refs/heads/main"
 APP = (274240725, "graelo-ci-bot[bot]", "Bot")
+MAINTAINER_ID = 84066822
 BRANCH = re.compile(r"(?:bump-|livecheck/)[A-Za-z0-9+._@-]+")
 SUBJECT = "ci: stage verified Homebrew bottles"
 MARKER = f"{SUBJECT}\n\ntap-bottle-stage-v1: "
-MAX_FORMULA = 256 * 1024
 KEYS = {"pr", "base", "source", "run", "attempt", "artifact", "digest", "tree"}
-URL = re.compile(rb'^  url "https://github\.com/[A-Za-z0-9-]+/[A-Za-z0-9][A-Za-z0-9._-]*/'
-                 rb'(?P<route>archive/refs/tags|releases/download)/v?'
-                 rb'(?P<version>[0-9]{1,9}(?:\.[0-9]{1,9}){1,5})(?P<suffix>\.tar\.gz|/[A-Za-z0-9+._-]+)"$',
-                 re.MULTILINE)
-CHECKSUM = re.compile(rb'^  sha256 "[a-f0-9]{64}"$', re.MULTILINE)
 COMMIT_MUTATION = """
 mutation StageBottles($input: CreateCommitOnBranchInput!) {
   createCommitOnBranch(input: $input) { commit { oid } }
@@ -76,6 +73,15 @@ def is_app(user):
     return (user.get("id"), user.get("login"), user.get("type")) == APP
 
 
+def authorized(user):
+    return is_app(user) or (user.get("id") == MAINTAINER_ID and user.get("type") == "User")
+
+
+def require_run_actor(run):
+    # `triggering_actor` can change on a re-run, but never authorizes the push.
+    require(authorized(run["actor"]), "The CI run was not initiated by the App or the maintainer")
+
+
 def eligible_branch(branch):
     return isinstance(branch, str) and BRANCH.fullmatch(branch) and not branch.startswith("livecheck/casks-")
 
@@ -103,16 +109,16 @@ def commit_receipt(commit, pr, head):
     require(message.startswith(MARKER) and len(message) < 2048, "Missing or malformed staging receipt")
     receipt = parse_receipt(json.loads(message[len(MARKER):]))
     require(message == stage_message(receipt), "Staging receipt is not in canonical form")
-    require(receipt.pr == pr["number"] and receipt.base == pr["base"]["sha"]
-            and receipt.tree == commit["tree"]["sha"] and [p["sha"] for p in commit["parents"]] == [receipt.source],
-            "Staging receipt does not match the live PR, base, staged tree and sole source parent")
+    require(receipt.pr == pr["number"] and receipt.tree == commit["tree"]["sha"]
+            and [p["sha"] for p in commit["parents"]] == [receipt.source],
+            "Staging receipt does not match the PR, staged tree and sole source parent")
     return receipt
 
 
 def require_pr(pr, number, branch, head, *, base=None):
     current_base, current_head = verify.checkout_scope(pr, SimpleNamespace(scratch=False, head_sha=head))
-    require(pr["number"] == number and is_app(pr["user"]) and eligible_branch(branch) and current_head["ref"] == branch
-            and pr["changed_files"] == 1, "Automatic publishing requires a same-repo App bump with exactly one changed file")
+    require(pr["number"] == number and authorized(pr["user"]) and eligible_branch(branch) and current_head["ref"] == branch
+            and pr["changed_files"] == 1, "Automatic publishing requires an authorized same-repo bump with exactly one changed file")
     sha = current_base["sha"]
     require(COMMIT.fullmatch(sha) and (base is None or base == sha), f"PR base moved: expected {base}; got {sha}")
     return sha
@@ -123,9 +129,9 @@ def candidate(run_id, attempt):
     branch, head = run["head_branch"], run["head_sha"]
     require((run["id"], run["run_attempt"]) == (run_id, attempt),
             f"Expected triggering run {run_id} attempt {attempt}; got {run['id']} attempt {run['run_attempt']}")
+    require_run_actor(run)
     require(run["repository"]["full_name"] == run["head_repository"]["full_name"] == REPO
-            and is_app(run["actor"]) and eligible_branch(branch) and COMMIT.fullmatch(head),
-            "Expected CI initiated by the App for a same-repo formula bump branch")
+            and eligible_branch(branch) and COMMIT.fullmatch(head), "Expected CI for a same-repo formula bump branch")
     links = run["pull_requests"]
     require(len(links) == 1 and type(links[0]["number"]) is int and links[0]["number"] > 0,
             "The triggering CI run must identify exactly one PR")
@@ -144,27 +150,8 @@ def candidate(run_id, attempt):
     return Candidate(pr, run_id, attempt, branch, head, workflow, receipt)
 
 
-def recipe_parts(contents):
-    require(contents is not None and 0 < len(contents) <= MAX_FORMULA, "Expected one small existing regular formula")
-    urls, checksums = list(URL.finditer(contents)), list(CHECKSUM.finditer(contents))
-    require(len(urls) == len(checksums) == 1,
-            "Automatic bumps require one supported GitHub numeric release URL and one source checksum")
-    url, digest = urls[0], checksums[0]
-    require((url["route"] == b"archive/refs/tags" and url["suffix"] == b".tar.gz")
-            or (url["route"] == b"releases/download" and url["suffix"].startswith(b"/")), "Unsupported release URL shape")
-    first, last = url.span("version")
-    # Mask only the version digits and checksum, retaining every other byte of the recipe.
-    normalized = CHECKSUM.sub(b'  sha256 "<digest>"', contents[:first] + b"<version>" + contents[last:])
-    return url["version"].decode(), digest[0], normalized
-
-
-def numeric_version(version):
-    parts = tuple(map(int, version.split(".")))
-    return parts + (0,) * (6 - len(parts))
-
-
 def validate_recipe(replay, *, base, branch):
-    require(replay.source_parents == (base,), "Expected one App bump commit directly on the tested main")
+    require(replay.source_parents == (base,), "Expected one version-bump commit directly on the tested main")
     name = FORMULA.fullmatch(replay.path).group(1)
     old, old_sha, previous = recipe_parts(replay.base_source)
     new, new_sha, current = recipe_parts(replay.source)
@@ -195,11 +182,20 @@ def prepare(source, plan_path):
         return False
     args = SimpleNamespace(pr=number, head_sha=source.head, run=source.run_id, attempt=source.attempt,
                            artifact=artifact, scratch=False)
-    with tempfile.TemporaryDirectory(prefix="tap-auto-stage-") as temp:
-        checked, replay = verify.inspect_patch(args, Path(temp), source.pr, source_only=True)
+    try:
+        with tempfile.TemporaryDirectory(prefix="tap-auto-stage-") as temp:
+            checked, replay = verify.inspect_patch(args, Path(temp), source.pr, source_only=True)
+    except verify.SourceBehindBuild:
+        # The PR event already tested a synthetic merge with newer main. Do not
+        # stage its patch on the older source tree; refresh only an eligible bump.
+        with plan_path.open("x", encoding="utf-8") as stream:
+            json.dump({"refresh": {"pr": number, "branch": source.branch, "head": source.head}}, stream)
+        print(f"PR #{number} was behind main before its build; checking whether it can be refreshed.")
+        return True
     validate_recipe(replay, base=checked.base_sha, branch=source.branch)
     require(verify.tag_commit(checked.tag) is None, f"Tag {checked.tag} already exists")
-    verify.verify_open_pr(args, checked)
+    require_pr(api("pulls", str(number)), number, source.branch, source.head)
+    require_unchanged_formula(checked.base_sha, checked.path)
     receipt = Receipt(number, checked.base_sha, source.head, source.run_id, source.attempt, artifact,
                       checked.bundle_digest, checked.tree)
     require(len(replay.staged) <= MAX_FORMULA, "Staged recipe exceeds the automatic commit size limit")
@@ -220,16 +216,73 @@ def mutation_payload(branch, path, contents, receipt):
     }}}
 
 
+def require_unchanged_formula(base, path):
+    latest = integration.live_base()
+    if latest != base:
+        with tempfile.TemporaryDirectory(prefix="tap-stage-base-") as temp:
+            repo = integration.Snapshot(Path(temp), base, latest)
+            repo.require_descendant(base, latest)
+            require(repo.entry(base, path) == repo.entry(latest, path),
+                    f"Main changed {path} since the build; resolve that change before staging")
+
+
+def refresh_source(number, branch, expected_head, source, token, *, latest=None):
+    """Replay only one authorized version bump; CAS the PR branch, never main."""
+    require(type(number) is int and number > 0 and eligible_branch(branch)
+            and COMMIT.fullmatch(expected_head) and COMMIT.fullmatch(source) and token, "Invalid refresh scope")
+    pr = api("pulls", str(number))
+    require_pr(pr, number, branch, expected_head)
+    if source != expected_head:
+        receipt = commit_receipt(api("git", "commits", expected_head), pr, expected_head)
+        require(receipt is not None and receipt.source == source, "Refresh source is not the verified staging parent")
+    latest = latest or integration.live_base()
+    with tempfile.TemporaryDirectory(prefix="tap-refresh-") as temp:
+        repo = integration.Snapshot(Path(temp), latest, source)
+        parents = repo.git("rev-list", "--parents", "-n", "1", source).decode().split()[1:]
+        require(len(parents) == 1, "Refresh requires a single source parent")
+        base, = parents
+        require(base != latest, "Version bump is already based on main")
+        repo.require_descendant(base, latest)
+        paths = repo.changed_paths(base, source)
+        require(len(paths) == 1, "Refresh requires a formula-only source head")
+        path, = paths
+        require(FORMULA.fullmatch(path), "Refresh requires a formula path")
+        previous, current = (repo.regular_formula(revision, path) for revision in (base, source))
+        name = FORMULA.fullmatch(path).group(1)
+        version, _, _ = recipe_parts(current)
+        tag = f"{name}-{version}"
+        validate_recipe(SimpleNamespace(path=path, base_source=previous, source=current, source_parents=(base,), tag=tag),
+                        base=base, branch=branch)
+        require(repo.entry(base, path) == repo.entry(latest, path), f"Main changed {path}; resolve the overlap before retrying")
+        require(verify.tag_commit(tag) is None, f"Tag {tag} already exists")
+        tree = repo.transplant(latest, path, source)
+        require(repo.changed_paths(latest, tree) == {path}, "Not a formula-only refreshed tree")
+        commit = repo.git("-c", "user.name=graelo-ci-bot[bot]", "-c",
+                          f"user.email={APP[0]}+graelo-ci-bot[bot]@users.noreply.github.com",
+                          "commit-tree", tree, "-p", latest, "-m", f"{name} {version}").decode().strip()
+        require_pr(api("pulls", str(number)), number, branch, expected_head)
+        require(integration.live_base() == latest, "Main moved during refresh; re-run all publisher jobs")
+        ref = f"refs/heads/{branch}"
+        print(f"Requeueing PR #{number} at {latest}; rewriting only {ref} with lease {expected_head}", flush=True)
+        subprocess.run(["git", "-C", Path(temp), "-c", "credential.helper=", "-c",
+                        "credential.helper=!gh auth git-credential", "-c", "core.hooksPath=/dev/null",
+                        "push", f"--force-with-lease={ref}:{expected_head}", verify.REMOTE, f"{commit}:{ref}"],
+                       env=repo.env | {"GH_TOKEN": token}, check=True)
+
+
 def write_stage(plan_path):
     require(plan_path.stat().st_size <= 2 * MAX_FORMULA, "Invalid stage plan size")
     plan = json.loads(plan_path.read_bytes())
+    if isinstance(plan, dict) and plan.keys() == {"refresh"}:
+        refresh = plan["refresh"]
+        refresh_source(refresh["pr"], refresh["branch"], refresh["head"], refresh["head"], os.environ["GH_TOKEN"])
+        return
     require(isinstance(plan, dict) and plan.keys() == {"receipt", "branch", "path", "contents"}, "Invalid stage plan fields")
     receipt, branch = parse_receipt(plan["receipt"]), plan["branch"]
     payload = mutation_payload(branch, plan["path"], plan["contents"], receipt)
     pr = api("pulls", str(receipt.pr))
-    require_pr(pr, receipt.pr, branch, receipt.source, base=receipt.base)
-    observed = api("git", "ref", "heads/main")["object"]["sha"]
-    require(observed == receipt.base, f"Live main moved: expected {receipt.base}; got {observed}")
+    require_pr(pr, receipt.pr, branch, receipt.source)
+    require_unchanged_formula(receipt.base, plan["path"])
     print(f"Writing one bottle commit to {branch} at exact PR #{receipt.pr} head {receipt.source}.", flush=True)
     try:
         result = verify.github_json("POST", "graphql", payload=payload)
@@ -252,7 +305,7 @@ def verify_publication(final, args, directory):
     state = final.pr.get("mergeable_state")
     require(state == "clean", f"The final PR is not clean under the normal branch rules: {state}")
     origin = api("actions", "runs", str(receipt.run), "attempts", str(receipt.attempt))
-    require(is_app(origin["actor"]), "The recorded original bottle run was not initiated by the App")
+    require_run_actor(origin)
     checked, replay = verify.inspect_patch(args, directory, final.pr)
     require((checked.base_sha, replay.source_head, checked.tree, checked.bundle_digest)
             == (receipt.base, receipt.source, receipt.tree, receipt.digest),
@@ -293,8 +346,7 @@ def main():
         positive_event(parser, args)
         current = candidate(args.run, args.attempt)
         if args.command == "prepare":
-            require(current is not None, "The source head went stale before staging")
-            ready = prepare(current, args.plan)
+            ready = current is not None and prepare(current, args.plan)
             output = f"ready={str(ready).lower()}"
         else:
             phase = current.phase if current else "skip"

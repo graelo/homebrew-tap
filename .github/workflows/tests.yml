@@ -188,5 +188,8 @@ jobs:
           fi
           if [[ "$BASE_REF" == main && "$HAS_FORMULAE" == true && "$STAGE_RESULT" != success ]]; then
             echo "::error::Bottle staging did not succeed ($STAGE_RESULT)."
+            if [[ "$GITHUB_RUN_ATTEMPT" -gt 1 ]]; then
+              echo '::notice::If you retried only failed jobs, use Re-run all jobs: staging requires bottles built in this attempt.'
+            fi
             exit 1
           fi

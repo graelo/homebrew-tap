@@ -18,9 +18,10 @@ jobs:
       && github.event.workflow_run.actor.id == 274240725
       && startsWith(github.event.workflow_run.head_branch, 'livecheck/casks-')
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     concurrency:
       group: tap-main-writer # shared with the formula publisher
-      cancel-in-progress: false
+      queue: max
     permissions:
       actions: read
       checks: read
