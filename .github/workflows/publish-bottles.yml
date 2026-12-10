@@ -124,6 +124,8 @@ jobs:
       checks: read
       contents: write # narrowed in the reusable workflow for all non-writer jobs
       pull-requests: read
+      id-token: write # narrowed to the reusable workflow's dedicated attestation job
+      attestations: write
     uses: ./.github/workflows/land-bottles.yml # zizmor: ignore[self-repository] documented same-commit reusable workflow syntax
     secrets:
       app-client-id: ${{ secrets.APP_CLIENT_ID }}

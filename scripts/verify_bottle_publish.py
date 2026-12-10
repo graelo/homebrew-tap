@@ -41,6 +41,8 @@ class Verified:
     runners: set[str]
     path: str | None = None
     source_head: str | None = None
+    build_merge: str | None = None
+    build_tree: str | None = None
 
 
 @dataclass(frozen=True)
@@ -399,7 +401,7 @@ def inspect_patch(args, directory, pr, *, recovering=False, source_only=False):
                     "The original bundle must come from the canonical green run and attempt on the source head")
     assets = {asset["filename"]: asset["sha256"] for asset in manifest["assets"]}
     verified = Verified(replay.tag, snapshot["base"], replay.tree, bundle, artifact["digest"], assets,
-                        replay.runners, replay.path, replay.source_head)
+                        replay.runners, replay.path, replay.source_head, snapshot["merge"], snapshot["tree"])
     return verified, replay
 
 

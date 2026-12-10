@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "publish-bottles.py"
 with patch.object(sys, "path", [str(SCRIPT.parent), *sys.path]):
@@ -98,6 +98,54 @@ class PublicationInvariantTest(unittest.TestCase):
         self.assertEqual(PUBLISH.complete_publication(gh, args, CHECKED, recovering=False, candidate=landing), (17, sha))
         gh.squash.assert_called_once_with(ARGS.pr, HEAD)
         gh.publish.assert_called_once_with(17, sha)
+        self.assertLess(gh.mock_calls.index(call.verify_attestations(args, CHECKED)),
+                        gh.mock_calls.index(call.draft(CHECKED.tag, PUBLISH.receipt(args, CHECKED, landing))))
+
+    def test_missing_attestation_stops_before_creating_a_draft_or_squashing(self):
+        gh, args, landing, _ = self.landing_fixture()
+        gh.verify_attestations.side_effect = ValueError("Missing attestation")
+        with self.assertRaisesRegex(ValueError, "Missing attestation"):
+            PUBLISH.complete_publication(gh, args, CHECKED, recovering=False, candidate=landing)
+        gh.draft.assert_not_called()
+        gh.upload.assert_not_called()
+        gh.squash.assert_not_called()
+        gh.publish.assert_not_called()
+
+    def recovery_fixture(self, *, draft):
+        gh, args, landing, sha = self.landing_fixture()
+        gh.pr.return_value = list(gh.pr.side_effect)[-1]
+        gh.pr.side_effect = None
+        asset, checksum = next(iter(ASSETS.items()))
+        gh.release.return_value = self.release() | {"draft": draft, "body": PUBLISH.receipt(args, CHECKED, landing),
+                                                     "assets": [{"name": asset, "digest": f"sha256:{checksum}",
+                                                                 "state": "uploaded"}]}
+        gh.release.side_effect = None
+        gh.releases_for.return_value = [gh.release.return_value]
+        gh.tag_commit.return_value = None if draft else sha
+        return gh, args, landing, sha
+
+    def test_draft_recovery_requires_attestations_before_making_it_public(self):
+        gh, args, landing, _ = self.recovery_fixture(draft=True)
+        gh.verify_attestations.side_effect = ValueError("Missing recovery attestation")
+        with (patch.object(PUBLISH.integration, "candidate", return_value=landing),
+              self.assertRaisesRegex(ValueError, "Missing recovery attestation")):
+            PUBLISH.complete_publication(gh, args, CHECKED, recovering=True)
+        gh.squash.assert_not_called()
+        gh.publish.assert_not_called()
+
+    def test_recovering_an_existing_public_release_does_not_backfill_attestations(self):
+        gh, args, landing, sha = self.recovery_fixture(draft=False)
+        with (patch.object(PUBLISH.integration, "candidate", return_value=landing),
+              patch.object(PUBLISH.attestations, "prepare") as prepare,
+              tempfile.TemporaryDirectory() as temp):
+            outputs = Path(temp) / "outputs"
+            with patch.dict("os.environ", {"GITHUB_OUTPUT": str(outputs)}):
+                PUBLISH.prepare_attestations(gh, args, CHECKED, recovering=True)
+            self.assertEqual(outputs.read_text(), "prepared=false\n")
+            self.assertEqual(PUBLISH.complete_publication(gh, args, CHECKED, recovering=True), (17, sha))
+        prepare.assert_not_called()
+        gh.verify_attestations.assert_not_called()
+        gh.publish.assert_not_called()
 
     def test_base_race_after_the_premerge_check_keeps_the_release_private(self):
         gh, args, landing, sha = self.landing_fixture()

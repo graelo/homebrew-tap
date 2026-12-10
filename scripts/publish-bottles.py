@@ -13,6 +13,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 import auto_bottle_publish as auto
+import bottle_attestations as attestations
 import bottle_integration as integration
 import verify_bottle_publish as preflight
 from verify_bottle_publish import COMMIT, REPO, require
@@ -24,6 +25,7 @@ class GitHub:
     releases_for = staticmethod(preflight.releases_for)
     tag_commit = staticmethod(preflight.tag_commit)
     live_base = staticmethod(integration.live_base)
+    verify_attestations = staticmethod(attestations.require_all)
     commit = staticmethod(lambda sha: preflight.api("git", "commits", sha))
     compare_main = staticmethod(lambda sha: preflight.api("compare", f"{sha}...main?per_page=1")["status"])
 
@@ -145,22 +147,32 @@ def require_landing_base(gh, args, candidate):
             "Re-run all publisher jobs to compute a fresh candidate.")
 
 
+def recover_release(gh, args, checked, matches):
+    require(len(matches) == 1, f"PR #{args.pr} is merged; expected exactly one release or draft for {checked.tag}")
+    release_id = int(matches[0]["id"])
+    body = matches[0]["body"]
+    recorded = recorded_integration(args, checked, body)
+    require(integration.candidate(checked, args.head_sha, recorded.base) == recorded,
+            "Recorded integration is not the verified build plus accepted main changes")
+    release, _ = verified_release(gh, release_id, checked, body, complete=True)
+    return release_id, release, body, verify_merge(gh, args, recorded)
+
+
+def verify_bottle_attestations(gh, args, checked):
+    checkpoint(f"Verifying GitHub attestations for every {checked.tag} bottle")
+    gh.verify_attestations(args, checked)
+
+
 def complete_publication(gh, args, checked, *, recovering, candidate=None):
     checkpoint(f"Preflight passed for {checked.tag}; checking its release receipt and tag")
     matches = gh.releases_for(checked.tag)
     require(len(matches) <= 1, f"GET releases: multiple releases use {checked.tag}; resolve them manually")
     if recovering:
-        require(matches, f"PR #{args.pr} is merged, but no release or draft for {checked.tag} was found")
-        release_id = int(matches[0]["id"])
+        release_id, _, body, sha = recover_release(gh, args, checked, matches)
         checkpoint(f"Recovering release {release_id} for already merged PR #{args.pr}; no merge will be attempted")
-        body = matches[0]["body"]
-        recorded = recorded_integration(args, checked, body)
-        require(integration.candidate(checked, args.head_sha, recorded.base) == recorded,
-                "Recorded integration is not the verified build plus accepted main changes")
-        verified_release(gh, release_id, checked, body, complete=True)
-        sha = verify_merge(gh, args, recorded)
     else:
         require(candidate is not None, "Missing checked integration candidate")
+        verify_bottle_attestations(gh, args, checked)
         body = receipt(args, checked, candidate)
         target = gh.tag_commit(checked.tag)
         require(target is None, f"Refusing to merge: tag {checked.tag} already points to {target}")
@@ -202,6 +214,8 @@ def complete_publication(gh, args, checked, *, recovering, candidate=None):
 
     release, _ = verified_release(gh, release_id, checked, body, complete=True)
     if release["draft"]:
+        if recovering:
+            verify_bottle_attestations(gh, args, checked)
         target = gh.tag_commit(checked.tag)
         require(target is None, f"Refusing to publish draft {release_id}: tag {checked.tag} already points to {target}")
         checkpoint(f"PATCH releases/{release_id}: publishing {checked.tag} with target_commitish={sha}")
@@ -232,6 +246,29 @@ def outputs(**values):
 
 def approved_integration():
     return parse_integration(os.environ.get("TAP_INTEGRATION_BASE"), os.environ.get("TAP_INTEGRATION_TREE"))
+
+
+def verify_approved_integration(gh, args, checked):
+    candidate = approved_integration()
+    require(integration.candidate(checked, args.head_sha, gh.live_base()) == candidate,
+            "Main moved after integration; re-run all publisher jobs for a fresh candidate")
+    return candidate
+
+
+def prepare_attestations(gh, args, checked, *, recovering):
+    if recovering:
+        _, release, _, _ = recover_release(gh, args, checked, gh.releases_for(checked.tag))
+        if not release["draft"]:
+            # Idempotent inspection of a public release is not a new publication.
+            outputs(prepared="false")
+            return
+    else:
+        verify_approved_integration(gh, args, checked)
+        require(gh.tag_commit(checked.tag) is None, f"Refusing to attest a new bundle for existing tag {checked.tag}")
+    attestations.prepare(args, checked, Path(os.environ["RUNNER_TEMP"]) / "tap-bottle-attestation",
+                         run_id=os.environ["GITHUB_RUN_ID"], attempt=os.environ["GITHUB_RUN_ATTEMPT"])
+    checkpoint(f"Prepared {len(checked.assets)} attestation subjects from original artifact {args.artifact}")
+    outputs(prepared="true")
 
 
 def prepare_smoke(args, checked, candidate, directory):
@@ -307,7 +344,7 @@ def main():
     gh = None
     try:
         require_write_context(os.environ, Path(__file__).resolve().parents[1])
-        require(mode in {"plan", "smoke", "publish", "refresh"}, "Unexpected publishing mode")
+        require(mode in {"plan", "smoke", "attest", "publish", "refresh"}, "Unexpected publishing mode")
         gh = GitHub()
         final = None
         if automatic:
@@ -353,10 +390,10 @@ def main():
             if mode == "smoke":
                 prepare_smoke(args, checked, approved_integration(), Path(os.environ["RUNNER_TEMP"]))
                 return
-            candidate = None if recovering else approved_integration()
-            if candidate is not None:
-                require(integration.candidate(checked, args.head_sha, gh.live_base()) == candidate,
-                        "Main moved after integration; re-run all publisher jobs for a fresh candidate")
+            if mode == "attest":
+                prepare_attestations(gh, args, checked, recovering=recovering)
+                return
+            candidate = None if recovering else verify_approved_integration(gh, args, checked)
             release_id, sha = complete_publication(gh, args, checked, recovering=recovering, candidate=candidate)
         print(f"Verified PR #{args.pr} squash {sha} and release {release_id} ({checked.tag}).")
     except (OSError, KeyError, TypeError, ValueError, zipfile.BadZipFile, subprocess.CalledProcessError) as error:

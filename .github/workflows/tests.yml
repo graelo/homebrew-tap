@@ -9,9 +9,24 @@ permissions: {}
 
 jobs:
   workflow-syntax:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       contents: read
-    uses: ./.github/workflows/actionlint.yml # zizmor: ignore[self-repository] documented same-commit reusable workflow syntax
+    steps:
+      - name: Check out PR
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Install jactionlint
+        id: linter
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/install-jactionlint.sh
+      - name: Check GitHub Actions syntax
+        env:
+          JACTIONLINT: ${{ steps.linter.outputs.binary }}
+        run: '"$JACTIONLINT" --profile correctness'
 
   detect-runner-os:
     permissions:
