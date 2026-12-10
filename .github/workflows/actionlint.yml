@@ -1,33 +1,27 @@
 name: GitHub Actions syntax
 # Homebrew's `brew style` delegates workflow lint when this exact filename exists.
+# Regular PR checks run workflow-syntax directly in tests.yml.
 on:
-  workflow_call:
+  workflow_dispatch:
 
 permissions: {}
 
 jobs:
-  lint:
+  workflow-syntax:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - name: Check out ref
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
-      - name: Download and verify jactionlint 2.7.1
+      - name: Install jactionlint
         id: linter
-        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          dir=$(mktemp -d "$RUNNER_TEMP/jactionlint.XXXXXX")
-          archive=jactionlint_2.7.1_linux_amd64.tar.gz
-          gh release download v2.7.1 --repo jdx/jactionlint --pattern "$archive" --dir "$dir"
-          cd "$dir"
-          printf '%s  %s\n' 4aea8bb6a67b0a08820d6990a9abcede410ceff0b357d51ae6c854840a53fdbb "$archive" | sha256sum --check --strict
-          tar -xzf "$archive" jactionlint
-          printf 'binary=%s\n' "$dir/jactionlint" >> "$GITHUB_OUTPUT"
+        run: bash scripts/install-jactionlint.sh
       - name: Check GitHub Actions syntax
         env:
           JACTIONLINT: ${{ steps.linter.outputs.binary }}
