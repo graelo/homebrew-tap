@@ -59,6 +59,7 @@ class AttestationTest(unittest.TestCase):
                          f"{attest.REMOTE}/actions/runs/99/attempts/2")
         build = predicate["buildDefinition"]
         self.assertEqual(build, self.definition)
+        self.assertNotIn("buildType", build)
         self.assertEqual(build["externalParameters"]["buildRun"], f"{attest.REMOTE}/actions/runs/14/attempts/3")
         self.assertEqual(build["externalParameters"]["artifactId"], 15)
         self.assertEqual(build["internalParameters"], {"buildBase": "b" * 40, "buildHead": "d" * 40,
@@ -82,9 +83,11 @@ class AttestationTest(unittest.TestCase):
             result = self.verified_result()
             result["verificationResult"]["statement"]["predicate"]["buildDefinition"]["externalParameters"][key] = value
             self.assertFalse(attest.matches_statement(result, self.subjects, self.definition))
-        result = self.verified_result()
-        result["verificationResult"]["statement"]["predicateType"] = "https://example.invalid/attestation"
-        self.assertFalse(attest.matches_statement(result, self.subjects, self.definition))
+        for wrong_type in ("https://slsa.dev/provenance/v1", "https://example.invalid/attestation"):
+            with self.subTest(wrong_type=wrong_type):
+                result = self.verified_result()
+                result["verificationResult"]["statement"]["predicateType"] = wrong_type
+                self.assertFalse(attest.matches_statement(result, self.subjects, self.definition))
 
     def test_asset_verification_requires_exact_github_signer_and_ref(self):
         name = next(iter(ASSETS))
