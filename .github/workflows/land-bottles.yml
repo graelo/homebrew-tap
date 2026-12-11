@@ -169,10 +169,10 @@ jobs:
         run: python3 scripts/publish-bottles.py
       - name: Attest the original verified bottles
         if: steps.subjects.outputs.prepared == 'true'
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        uses: actions/attest@508db95dd578ae2727ebd6217d5ba78e4fbda05d # v4.2.1
         with:
           subject-checksums: ${{ runner.temp }}/tap-bottle-attestation/subjects.sha256
-          predicate-type: https://slsa.dev/provenance/v1
+          predicate-type: ${{ steps.subjects.outputs.predicate_type }}
           predicate-path: ${{ runner.temp }}/tap-bottle-attestation/predicate.json
 
   publish:

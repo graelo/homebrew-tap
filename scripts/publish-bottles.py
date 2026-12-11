@@ -268,7 +268,7 @@ def prepare_attestations(gh, args, checked, *, recovering):
     attestations.prepare(args, checked, Path(os.environ["RUNNER_TEMP"]) / "tap-bottle-attestation",
                          run_id=os.environ["GITHUB_RUN_ID"], attempt=os.environ["GITHUB_RUN_ATTEMPT"])
     checkpoint(f"Prepared {len(checked.assets)} attestation subjects from original artifact {args.artifact}")
-    outputs(prepared="true")
+    outputs(prepared="true", predicate_type=attestations.PREDICATE_TYPE)
 
 
 def prepare_smoke(args, checked, candidate, directory):

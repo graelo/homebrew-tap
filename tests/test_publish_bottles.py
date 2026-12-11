@@ -133,6 +133,18 @@ class PublicationInvariantTest(unittest.TestCase):
         gh.squash.assert_not_called()
         gh.publish.assert_not_called()
 
+    def test_prepared_job_passes_the_same_predicate_type_to_signing_and_verification(self):
+        gh, args, candidate, _ = self.landing_fixture()
+        with tempfile.TemporaryDirectory() as temp:
+            outputs = Path(temp) / "outputs"
+            env = {"RUNNER_TEMP": temp, "GITHUB_OUTPUT": str(outputs), "GITHUB_RUN_ID": "42", "GITHUB_RUN_ATTEMPT": "1",
+                   "TAP_INTEGRATION_BASE": candidate.base, "TAP_INTEGRATION_TREE": candidate.tree}
+            with (patch.dict("os.environ", env), patch.object(PUBLISH.integration, "candidate", return_value=candidate),
+                  patch.object(PUBLISH.attestations, "prepare") as prepare):
+                PUBLISH.prepare_attestations(gh, args, CHECKED, recovering=False)
+            prepare.assert_called_once_with(args, CHECKED, Path(temp) / "tap-bottle-attestation", run_id="42", attempt="1")
+            self.assertEqual(outputs.read_text().splitlines(), ["prepared=true", f"predicate_type={PUBLISH.attestations.PREDICATE_TYPE}"])
+
     def test_recovering_an_existing_public_release_does_not_backfill_attestations(self):
         gh, args, landing, sha = self.recovery_fixture(draft=False)
         with (patch.object(PUBLISH.integration, "candidate", return_value=landing),
