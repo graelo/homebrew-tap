@@ -6,10 +6,10 @@ class TmuxBackup < Formula
   license any_of: ["Apache-2.0", "MIT"]
 
   bottle do
-    root_url "https://github.com/graelo/homebrew-tap/releases/download/tmux-backup-0.8.0"
-    sha256 cellar: :any_skip_relocation, arm64_tahoe:  "822040ca597223c95e0fb67d7fcefb5a6d3b0500d223372d44e34fb9b01955d5"
-    sha256 cellar: :any,                 arm64_linux:  "25c4a70c3a8e52922cfb69ecfe605c76788111f402d6d0d3d36e43a13d6b2546"
-    sha256 cellar: :any,                 x86_64_linux: "9ac754c4ef9cb470079f1cb7730224a4ee39e2bb5518559552ed863c1d710140"
+    root_url "https://github.com/graelo/homebrew-tap/releases/download/tmux-backup-0.9.0"
+    sha256 cellar: :any_skip_relocation, arm64_tahoe:  "7fc2bafe9612985db3029cc7de0b026030bcdbec146b66aebfcff0b11537a18a"
+    sha256 cellar: :any,                 arm64_linux:  "8b6fded46acc4d439e546b9271b1cc675dbece2a3990c30fdbb9113a4448a63d"
+    sha256 cellar: :any,                 x86_64_linux: "bf42347e24dd36792dec4d78c257655719900098f7c6fdf84b6dafb5b581df8d"
   end
 
   depends_on "rust" => [:build, :test]
