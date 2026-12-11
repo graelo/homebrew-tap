@@ -13,7 +13,8 @@ from verify_bottle_publish import COMMIT, DIGEST, FORMULA, REMOTE, REPO, WORKFLO
 
 # GitHub reserves the SLSA predicate for supported build types. The tap signs
 # verification of an existing PR build with its own predicate type instead.
-PREDICATE_TYPE = f"{REMOTE}/blob/main/docs/bottle-attestations.md#bottle-provenance-v1"
+# GitHub's attestation lookup rejects predicate URIs with fragments.
+PREDICATE_TYPE = f"{REMOTE}/blob/main/docs/bottle-provenance-v1.md"
 SIGNER_WORKFLOW = f"{REPO}/.github/workflows/land-bottles.yml"
 BUILDER_ID = f"https://github.com/{SIGNER_WORKFLOW}@refs/heads/main"
 INVOCATION = re.compile(rf"{re.escape(REMOTE)}/actions/runs/[1-9][0-9]*/attempts/[1-9][0-9]*")
