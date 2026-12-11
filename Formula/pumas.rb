@@ -1,13 +1,13 @@
 class Pumas < Formula
   desc "Power Usage Monitor for Apple Silicon"
   homepage "https://github.com/graelo/pumas"
-  url "https://github.com/graelo/pumas/archive/refs/tags/v0.6.0.tar.gz"
-  sha256 "be9f7bf73b63ce7703a0b709da3d3ab970be3e40e34a807094fa07fb22e64d61"
+  url "https://github.com/graelo/pumas/archive/refs/tags/v0.6.1.tar.gz"
+  sha256 "43e9f7f06ada1670cec5c86819ff7cd395722dbc15681bd7c45f9eec7d49bf94"
   license "MIT"
 
   bottle do
-    root_url "https://github.com/graelo/homebrew-tap/releases/download/pumas-0.6.0"
-    sha256 cellar: :any_skip_relocation, arm64_tahoe: "373abfab83ab0025843af07d6fc7b31b9a801126a0a5ad93271c643c925cca96"
+    root_url "https://github.com/graelo/homebrew-tap/releases/download/pumas-0.6.1"
+    sha256 cellar: :any_skip_relocation, arm64_tahoe: "3e78dea2d4f6a3319c482727054c61fe0f53c7045e5433cb2207d816063c15c7"
   end
 
   depends_on "rust" => [:build, :test]
