@@ -1,15 +1,15 @@
 class Dvoratt < Formula
   desc "Dvorak Typing Practice Terminal App"
   homepage "https://github.com/graelo/dvoratt"
-  url "https://github.com/graelo/dvoratt/archive/refs/tags/v0.1.8.tar.gz"
-  sha256 "18cae8bdfec031021dafbbddfb928ae1f55e5fb964149fc985b1cd6e2dd43584"
+  url "https://github.com/graelo/dvoratt/archive/refs/tags/v0.1.9.tar.gz"
+  sha256 "d67da78d7f3a7094501a1f09bf20e6f27cc77d5e9a6c8986f0bf6ac8842f8719"
   license any_of: ["Apache-2.0", "MIT"]
 
   bottle do
-    root_url "https://github.com/graelo/homebrew-tap/releases/download/dvoratt-0.1.8"
-    sha256 cellar: :any_skip_relocation, arm64_tahoe:  "1448dbd17a708c33da7b90bb0aa40b61515db3a6c4e6c50da7f1309980b470f2"
-    sha256 cellar: :any,                 arm64_linux:  "9475edbb0ca9c1bdd6d4b23af6e43ba5c32c17960639f9482217cfb1c5ebba3b"
-    sha256 cellar: :any,                 x86_64_linux: "f6ff3b3450a9694ecb08a11ee6c547307273846390e8fcda84d7d9350d25845e"
+    root_url "https://github.com/graelo/homebrew-tap/releases/download/dvoratt-0.1.9"
+    sha256 cellar: :any_skip_relocation, arm64_tahoe:  "ab04ca74b0ec065be6f6e29b895c92cb28e6aebf5828c942120c8d8400885140"
+    sha256 cellar: :any,                 arm64_linux:  "d7fd6c20fcb0622b8e22b3a98403dda9e5d18f89d885c7b656088ab917528ff3"
+    sha256 cellar: :any,                 x86_64_linux: "0f98f439f8b27660941e71fdd67a81a329573a52e36d62e851170bb5cb33e046"
   end
 
   depends_on "rust" => [:build, :test]
