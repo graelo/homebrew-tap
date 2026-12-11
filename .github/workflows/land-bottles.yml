@@ -177,7 +177,9 @@ jobs:
 
   publish:
     needs: [plan, attest]
-    if: needs.attest.result == 'success'
+    # The optional smoke job can be skipped. Override the implicit success()
+    # so that skip does not suppress publication after successful attestation.
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.attest.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:

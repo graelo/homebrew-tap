@@ -89,6 +89,12 @@ class AttestationTest(unittest.TestCase):
                 result["verificationResult"]["statement"]["predicateType"] = wrong_type
                 self.assertFalse(attest.matches_statement(result, self.subjects, self.definition))
 
+    def test_public_predicate_uri_is_fragment_free_and_matches_verification_docs(self):
+        docs = SCRIPTS.parent / "docs"
+        self.assertEqual(attest.PREDICATE_TYPE, f"{attest.REMOTE}/blob/main/docs/bottle-provenance-v1.md")
+        self.assertIn(f"--predicate-type '{attest.PREDICATE_TYPE}'", (docs / "bottle-attestations.md").read_text())
+        self.assertTrue((docs / "bottle-provenance-v1.md").is_file())
+
     def test_asset_verification_requires_exact_github_signer_and_ref(self):
         name = next(iter(ASSETS))
         path = self.directory / name
