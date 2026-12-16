@@ -1,8 +1,8 @@
 class JsonnetLanguageServer < Formula
   desc "Language Server Protocol (LSP) server for Jsonnet (https://jsonnet.org)"
   homepage "https://github.com/grafana/jsonnet-language-server"
-  url "https://github.com/grafana/jsonnet-language-server/archive/refs/tags/v0.17.0.tar.gz"
-  sha256 "7d51fbd633475f449772c95e410ffb498df5e4e2102c7ac49072a76f38a5b98b"
+  url "https://github.com/grafana/jsonnet-language-server/archive/refs/tags/v0.18.0.tar.gz"
+  sha256 "dbb9a00abd004653f83b3ddf29d162e438ab6883bc4b2d0c04d17827f41309b9"
   license "AGPL-3.0-only"
 
   bottle do
