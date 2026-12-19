@@ -15,6 +15,7 @@ class Pumas < Formula
 
   def install
     system "cargo", "install", *std_cargo_args
+    man1.install "man/pumas.1"
     generate_completions_from_executable(bin/"pumas", "generate-completion")
   end
 
