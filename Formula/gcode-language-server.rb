@@ -16,6 +16,7 @@ class GcodeLanguageServer < Formula
 
   def install
     system "cargo", "install", *std_cargo_args
+    man1.install "man/gcode-ls.1"
   end
 
   test do
