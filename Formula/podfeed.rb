@@ -16,6 +16,7 @@ class Podfeed < Formula
 
   def install
     system "cargo", "install", *std_cargo_args
+    man1.install "man/podfeed.1"
     generate_completions_from_executable(bin/"podfeed", "generate-completion")
   end
 
