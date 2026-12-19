@@ -16,6 +16,7 @@ class TmuxBackup < Formula
 
   def install
     system "cargo", "install", *std_cargo_args
+    man1.install "man/tmux-backup.1"
     generate_completions_from_executable(bin/"tmux-backup", "generate-completion")
   end
 
