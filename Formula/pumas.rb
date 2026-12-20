@@ -6,8 +6,8 @@ class Pumas < Formula
   license "MIT"
 
   bottle do
-    root_url "https://github.com/graelo/homebrew-tap/releases/download/pumas-0.6.1"
-    sha256 cellar: :any_skip_relocation, arm64_tahoe: "3e78dea2d4f6a3319c482727054c61fe0f53c7045e5433cb2207d816063c15c7"
+    root_url "https://github.com/graelo/homebrew-tap/releases/download/pumas-0.7.0"
+    sha256 cellar: :any_skip_relocation, arm64_tahoe: "bc21b371852c5716fb14063e1ea3e03680e710115d54cbf16df19426ccb88a86"
   end
 
   depends_on "rust" => [:build, :test]
