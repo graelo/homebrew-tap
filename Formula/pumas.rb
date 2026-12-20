@@ -1,8 +1,8 @@
 class Pumas < Formula
   desc "Power Usage Monitor for Apple Silicon"
   homepage "https://github.com/graelo/pumas"
-  url "https://github.com/graelo/pumas/archive/refs/tags/v0.6.1.tar.gz"
-  sha256 "43e9f7f06ada1670cec5c86819ff7cd395722dbc15681bd7c45f9eec7d49bf94"
+  url "https://github.com/graelo/pumas/archive/refs/tags/v0.7.0.tar.gz"
+  sha256 "aaa7512e8909d442610a42ed4bb324c44e4f99e1962dc2ef2ce02e7a53ef5ea2"
   license "MIT"
 
   bottle do
