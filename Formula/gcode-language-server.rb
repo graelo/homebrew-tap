@@ -1,8 +1,8 @@
 class GcodeLanguageServer < Formula
   desc "LSP server for GCode"
   homepage "https://github.com/graelo/gcode-language-server"
-  url "https://github.com/graelo/gcode-language-server/archive/refs/tags/v0.0.2.tar.gz"
-  sha256 "de6b94ddd8bdb9ad9aba1953f788b955cceb70c6947ab99f81e24a45295b39ad"
+  url "https://github.com/graelo/gcode-language-server/archive/refs/tags/v0.0.3.tar.gz"
+  sha256 "6cd038b93fd0fcf5283daf09840be3521624ed398a21b782f78dbd533d888ddf"
   license any_of: ["Apache-2.0", "MIT"]
 
   bottle do
