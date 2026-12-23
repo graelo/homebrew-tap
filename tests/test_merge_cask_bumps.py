@@ -101,11 +101,21 @@ class MergeGateTest(unittest.TestCase):
                 MERGE.require_pr(pr(**changes), 300, BRANCH, HEAD, base=BASE)
 
     def test_only_mac_cask_ci_can_pass(self):
-        jobs = [{"name": name, "conclusion": value} for name, value in MERGE.EXPECTED_JOBS.items()]
-        MERGE.validate_jobs({"jobs": jobs, "total_count": 4})
-        for altered in (jobs + [{"name": "test-bot (ubuntu-latest)", "conclusion": "success"}], jobs[:-1],
-                        [job | {"conclusion": "success"} if job["name"] == "stage-bottles" else job for job in jobs],
-                        [job | {"conclusion": "failure"} if job["name"] == "Bottle CI" else job for job in jobs]):
+        jobs = [
+            {"name": "test-bot (macos-latest)", "conclusion": "success"},
+            {"name": "workflow-syntax", "conclusion": "success"},
+            {"name": "detect-runner-os", "conclusion": "success"},
+            {"name": "Bottle CI", "conclusion": "success"},
+            {"name": "stage-bottles", "conclusion": "skipped"},
+        ]
+        MERGE.validate_jobs({"jobs": jobs, "total_count": len(jobs)})
+        for altered in (
+            jobs + [{"name": "test-bot (ubuntu-latest)", "conclusion": "success"}],
+            [job for job in jobs if job["name"] != "workflow-syntax"],
+            [job | {"conclusion": "failure"} if job["name"] == "workflow-syntax" else job for job in jobs],
+            [job | {"conclusion": "success"} if job["name"] == "stage-bottles" else job for job in jobs],
+            [job | {"conclusion": "failure"} if job["name"] == "Bottle CI" else job for job in jobs],
+        ):
             with self.subTest(altered=altered), self.assertRaises(ValueError):
                 MERGE.validate_jobs({"jobs": altered, "total_count": len(altered)})
 

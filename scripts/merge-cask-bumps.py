@@ -29,6 +29,7 @@ CHECKSUM = re.compile(rb"^  sha256 (?:" + DIGEST + rb"|arm: +" + DIGEST + rb",\n
 MAX_CASKS = 20
 MAX_CASK_BYTES = 64 * 1024
 EXPECTED_JOBS = {
+    "workflow-syntax": "success",
     "detect-runner-os": "success",
     "test-bot (macos-latest)": "success",
     "stage-bottles": "skipped",
