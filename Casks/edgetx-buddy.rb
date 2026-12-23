@@ -1,7 +1,7 @@
 cask "edgetx-buddy" do
-  version "0.2.0"
-  sha256 arm:   "fe940d7672ca3429471f9dd9b2880a292c4200d2404172e09699d4c4161aa714",
-         intel: "1926a33b418eacd6467e376f218fc2b4900417aeba00ef1af631893db14222c4f"
+  version "0.3.0"
+  sha256 arm:   "1b8db49469735b608392adc8da0e4f8f20d940cedc34c384171c4206961b9433",
+         intel: "d4ef089f91d51faae51a018a5fe405f65ff739e1f97c6e8727d45c708c61b21d"
 
   on_arm do
     url "https://github.com/EdgeTX/buddy/releases/download/latest/edgetx-buddy-#{version}-arm64.dmg"
