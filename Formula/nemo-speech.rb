@@ -11,10 +11,10 @@ class NemoSpeech < Formula
   end
 
   bottle do
-    root_url "https://github.com/graelo/homebrew-tap/releases/download/nemo-speech-0.3.1"
-    sha256 cellar: :any, arm64_tahoe:  "387368324e76a2a2046bd67d845cc0ab92ab06a87f1f2551653a9e378dc06e5a"
-    sha256 cellar: :any, arm64_linux:  "ee046257689b79514a3c6e439cea7338771697163fbc6923132f025ebf677c9e"
-    sha256 cellar: :any, x86_64_linux: "edb01adb694c509c4e228a089b5c4cfb961b11d04ba6e5b1a2821a3763a0237f"
+    root_url "https://github.com/graelo/homebrew-tap/releases/download/nemo-speech-0.4.0"
+    sha256 cellar: :any, arm64_tahoe:  "d26b353b40f7a85fba8219af578dfddca29d01031a178b0a645934c7a7114d13"
+    sha256 cellar: :any, arm64_linux:  "93836d05a025a65191086e96fc7ba662a66f75361da47798dc24c798db7be0d4"
+    sha256 cellar: :any, x86_64_linux: "3c006ae7b76b66bb57c13749498ee020f83a4dc1c89129998eb06ade1c66ae04"
   end
 
   depends_on "cmake" => :build
