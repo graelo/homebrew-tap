@@ -31,8 +31,8 @@ class NemoSpeech < Formula
   # pinned by upstream's submodule into the source tree before configuring.
   # Keep this pin in sync with upstream's llama.cpp submodule when bumping.
   resource "llama.cpp" do
-    url "https://github.com/ggml-org/llama.cpp/archive/bd4f514db14d87fded667787a7a963bfbaa98e89.tar.gz"
-    sha256 "b02af830447d56db65f6579414dee3c06d9d116cc1765d2539417ee8a7ff1dfa"
+    url "https://github.com/ggml-org/llama.cpp/archive/171527522610996f5f0acf12334e185156ca8f44.tar.gz"
+    sha256 "00fe7d900aac2906edb7fee0a11c7255709f72c022ac1ba54a58984562eaf60c"
   end
 
   # Upstream's ELF branch links any system libsentencepiece.a it finds, but
