@@ -128,7 +128,7 @@ jobs:
     needs: [detect-runner-os, test-bot]
     permissions:
       contents: read
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     steps:
       - name: Set up Homebrew
         id: homebrew
