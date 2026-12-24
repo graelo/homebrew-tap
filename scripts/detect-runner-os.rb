@@ -35,6 +35,10 @@ module DetectRunnerOS
     end
   end
 
+  def macos_only_blob?(mode, blob)
+    %w[100644 100755].include?(mode) && macos_only?(git("cat-file", "blob", blob))
+  end
+
   def run(expected_head, output_format, revision)
     # For pull_request, Actions tests a synthetic merge. Its first parent is the
     # base actually used; the second must be the PR head named by the event.
@@ -42,21 +46,46 @@ module DetectRunnerOS
     invalid_snapshot = !base || head != expected_head || extra
     abort "Expected a PR merge snapshot with the event head as second parent" if invalid_snapshot
 
-    # Treat renames as delete + add so the destination determines the routing.
-    # Deletions by themselves do not need a bottle; casks and syntax run on macOS.
-    changes = git("diff", "--no-renames", "--raw", "--no-abbrev", "--diff-filter=AMT", "-z",
-                  base, merge, "--", ":(top,glob)Formula/**/*.rb").split("\0")
-    formulae = changes.each_slice(2).to_h do |record, path|
-      _, mode, _, blob, = record.split
-      [path, %w[100644 100755].include?(mode) && macos_only?(git("cat-file", "blob", blob))]
+    # Treat renames as delete + add. Deleted recipes still select syntax checks
+    # based on their old platform, but only surviving recipes are built/bottled.
+    changes = git("diff", "--no-renames", "--raw", "--no-abbrev", "--diff-filter=AMTD", "-z",
+                  base, merge, "--", ":(top,glob)Formula/**/*.rb", ":(top,glob)Casks/**/*.rb").split("\0")
+    formulae = {}
+    deleted_formulae = []
+    casks_changed = casks_to_audit = false
+    changes.each_slice(2) do |record, path|
+      old_mode, mode, old_blob, blob, status = record.split
+      if path.start_with?("Casks/")
+        casks_changed = true
+        casks_to_audit ||= status != "D"
+      elsif status == "D"
+        next unless output_format == "--github-output"
+
+        deleted_formulae << macos_only_blob?(old_mode.delete_prefix(":"), old_blob)
+      else
+        formulae[path] = macos_only_blob?(mode, blob)
+      end
     end
-    if output_format == "--json"
+
+    case output_format
+    when "--json"
       tree = git("rev-parse", "#{merge}^{tree}").strip
       puts JSON.generate({ merge:, base:, head:, tree:, formulae: })
+    when "--github-output"
+      macos_only = formulae.values.all?
+      has_formulae = !formulae.empty?
+      runners = []
+      if has_formulae || !deleted_formulae.empty? || casks_changed
+        runners << { os: "macos-latest", formulae: has_formulae, casks: casks_to_audit }
+      end
+      unless macos_only && deleted_formulae.all?
+        %w[ubuntu-latest ubuntu-26.04-arm].each do |os|
+          runners << { os:, formulae: !macos_only, casks: false }
+        end
+      end
+      puts "macos-only=#{macos_only}", "has-formulae=#{has_formulae}", "runners=#{JSON.generate(runners)}"
     else
       puts "macos-only=#{formulae.values.all?}"
-      has_formulae = !formulae.empty?
-      puts "has-formulae=#{has_formulae}" if output_format == "--github-output"
     end
   end
 end

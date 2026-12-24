@@ -1,15 +1,11 @@
-name: Prepare bottle release
+name: Prepare bottles
 on:
   workflow_dispatch:
     inputs:
-      artifact_url:
-        description: Bottle stage artifact link from the successful PR build
+      pr:
+        description: Pull request number with a successful Bottle CI build
         required: true
-        type: string
-      release_tag:
-        description: Intended formula-version release tag (e.g. nemo-speech-0.4.0)
-        required: true
-        type: string
+        type: number
 
 permissions: {}
 
@@ -32,7 +28,26 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Verify the build and stage a private draft
+        id: stage
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ inputs.pr }}
+        run: >-
+          python3 scripts/prepare-bottle-release.py --pr "$PR_NUMBER"
+          --plan-dir "$RUNNER_TEMP/tap-bottle-plan"
+
+      - name: Upload the trusted handoff before triggering PR CI
+        if: steps.stage.outputs.status == 'staged'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: bottle-handoff-${{ steps.stage.outputs.draft-id }}
+          path: ${{ runner.temp }}/tap-bottle-plan/handoff.json
+          if-no-files-found: error
+          overwrite: true # A rerun may have uploaded this evidence before the commit failed.
+
       - name: Mint a tap-scoped token for the metadata commit
+        if: steps.stage.outputs.status == 'staged'
         id: app-token
         uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
         with:
@@ -42,10 +57,11 @@ jobs:
           repositories: homebrew-tap
           permission-contents: write
 
-      - name: Verify the build, prepare a draft and add the bottle metadata
+      - name: Recheck the PR and draft, then commit the metadata
+        if: steps.stage.outputs.status == 'staged'
         env:
           GH_TOKEN: ${{ github.token }}
           APP_TOKEN: ${{ steps.app-token.outputs.token }}
-          ARTIFACT_URL: ${{ inputs.artifact_url }}
-          RELEASE_TAG: ${{ inputs.release_tag }}
-        run: python3 scripts/prepare-bottle-release.py --artifact-url "$ARTIFACT_URL" --release-tag "$RELEASE_TAG"
+        run: >-
+          python3 scripts/prepare-bottle-release.py --commit
+          --plan-dir "$RUNNER_TEMP/tap-bottle-plan"

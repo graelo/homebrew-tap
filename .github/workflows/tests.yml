@@ -7,68 +7,70 @@ on:
 
 permissions: {}
 
-jobs:
-  workflow-syntax:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    steps:
-      - name: Check out PR
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
-      - name: Install jactionlint
-        id: linter
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash scripts/install-jactionlint.sh
-      - name: Check GitHub Actions syntax
-        env:
-          JACTIONLINT: ${{ steps.linter.outputs.binary }}
-        run: '"$JACTIONLINT" --profile correctness'
+concurrency:
+  group: tests-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-  detect-runner-os:
-    permissions:
-      contents: read
+jobs:
+  preflight:
     runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request'
+    timeout-minutes: 10
+    permissions:
+      actions: read # Read the trusted preparation record, never write from PR CI.
+      contents: read
     outputs:
-      macos-only: ${{ steps.check.outputs.macos-only }}
-      has-formulae: ${{ steps.check.outputs.has-formulae }}
+      macos-only: ${{ steps.route.outputs.macos-only }}
+      has-formulae: ${{ steps.route.outputs.has-formulae }}
+      runners: ${{ steps.route.outputs.runners }}
+      prepared: ${{ steps.check-head.outputs.prepared }}
     steps:
-      - name: Check out PR
+      - name: Check out the tested snapshot
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           ref: ${{ github.sha }}
           fetch-depth: 2 # synthetic PR merge and both of its parents
           persist-credentials: false
 
+      - name: Verify the prepared head, if any
+        id: check-head
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/check-bottle-head.py >> "$GITHUB_OUTPUT"
+
+      - name: Install jactionlint
+        id: linter
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/install-jactionlint.sh
+
+      - name: Check GitHub Actions syntax
+        env:
+          JACTIONLINT: ${{ steps.linter.outputs.binary }}
+        run: '"$JACTIONLINT" --profile correctness'
+
       - name: Test tap CI helpers
         env:
           PYTHONDONTWRITEBYTECODE: '1'
         run: python3 -m unittest discover -s tests -q
 
-      - name: Detect if Linux runners are needed
-        id: check
+      - name: Select native checks for this PR
+        id: route
+        if: github.event_name == 'pull_request'
         env:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: ruby scripts/detect-runner-os.rb "$PR_HEAD_SHA" --github-output >> "$GITHUB_OUTPUT"
 
   test-bot:
+    name: test-bot (${{ matrix.os }})
     permissions:
       contents: read
-    needs: detect-runner-os
-    # The detector is intentionally skipped on main pushes; on PRs a failed
-    # detector must not start a build with an unknown runner plan.
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.detect-runner-os.result == 'success') }}
+    needs: preflight
+    if: github.event_name == 'pull_request' && needs.preflight.outputs.prepared == 'false' && needs.preflight.outputs.runners != '[]'
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-26.04-arm, macos-latest]
-        exclude:
-          - os: ${{ needs.detect-runner-os.outputs.macos-only == 'true' && 'ubuntu-latest' || 'excluded-noop' }}
-          - os: ${{ needs.detect-runner-os.outputs.macos-only == 'true' && 'ubuntu-26.04-arm' || 'excluded-noop' }}
+        include: ${{ fromJSON(needs.preflight.outputs.runners) }}
     runs-on: ${{ matrix.os }}
     steps:
       - name: Set up Homebrew
@@ -88,7 +90,7 @@ jobs:
         run: brew install-bundler-gems
 
       - name: Install Bubblewrap (Linux sandbox)
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && matrix.formulae
         run: |
           sudo apt-get update
           sudo apt-get install -y bubblewrap
@@ -104,60 +106,87 @@ jobs:
       - run: brew test-bot --only-setup
 
       - run: brew test-bot --only-tap-syntax
-        if: matrix.os == 'macos-latest'
 
       - run: brew test-bot --only-formulae
-        if: github.event_name == 'pull_request'
+        if: matrix.formulae
 
       - name: Fetch and audit changed casks
-        if: github.event_name == 'pull_request' && runner.os == 'macOS'
+        if: matrix.casks
         run: brew test-bot --only-casks --skip-install
 
       - name: Upload this attempt's bottles for staging
-        if: >-
-          github.event_name == 'pull_request'
-          && github.base_ref == 'main'
-          && needs.detect-runner-os.outputs.has-formulae == 'true'
+        if: matrix.formulae && github.base_ref == 'main'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: bottles-${{ github.run_attempt }}-${{ matrix.os }}
           path: '*.bottle.*'
+          if-no-files-found: error
           retention-days: 1
 
-  stage-bottles:
-    if: >-
-      github.event_name == 'pull_request'
-      && github.base_ref == 'main'
-      && needs.detect-runner-os.outputs.has-formulae == 'true'
-    needs: [detect-runner-os, test-bot]
+  bottle-ci:
+    name: Bottle CI
+    needs: [preflight, test-bot]
+    if: ${{ !cancelled() && github.event_name == 'pull_request' }}
     permissions:
       contents: read
     runs-on: ubuntu-latest
     steps:
-      - name: Set up Homebrew
+      - name: Require successful preflight and all selected builds
+        id: require-ci
+        env:
+          PREFLIGHT: ${{ needs.preflight.result }}
+          MACOS_ONLY: ${{ needs.preflight.outputs.macos-only }}
+          HAS_FORMULAE: ${{ needs.preflight.outputs.has-formulae }}
+          RUNNERS: ${{ needs.preflight.outputs.runners }}
+          PREPARED: ${{ needs.preflight.outputs.prepared }}
+          BUILD_RESULT: ${{ needs.test-bot.result }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if [[ "$PREFLIGHT" != success || -z "$RUNNERS" ||
+                ( "$MACOS_ONLY" != true && "$MACOS_ONLY" != false ) ||
+                ( "$HAS_FORMULAE" != true && "$HAS_FORMULAE" != false ) ||
+                ( "$PREPARED" != true && "$PREPARED" != false ) ]]; then
+            echo "::error::Preflight did not produce a valid plan ($PREFLIGHT)."
+            exit 1
+          fi
+          expected=skipped
+          if [[ "$PREPARED" == false && "$RUNNERS" != '[]' ]]; then
+            expected=success
+          fi
+          if [[ "$BUILD_RESULT" != "$expected" ]]; then
+            echo "::error::The selected test-bot matrix was expected to be $expected ($BUILD_RESULT)."
+            exit 1
+          fi
+          if [[ "$BASE_REF" == main && "$HAS_FORMULAE" == true && "$PREPARED" == false ]]; then
+            echo 'stage=true' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up Homebrew for bottle staging
         id: homebrew
+        if: steps.require-ci.outputs.stage == 'true'
         uses: Homebrew/actions/setup-homebrew@b4c226ae32acab42c7c2c0745ad224a1e9958022 # 2026.11.30.1
 
       - name: Trust this tap for bottle merging
+        if: steps.require-ci.outputs.stage == 'true'
         run: brew trust graelo/tap
 
-      # The download action flattens a single match. Download by exact name
-      # into each runner's directory so both matrix sizes use the same layout.
+      # Download by exact name into each runner's directory for both matrix sizes.
       - name: Download the macOS bottles from this attempt
+        if: steps.require-ci.outputs.stage == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: bottles-${{ github.run_attempt }}-macos-latest
           path: ${{ runner.temp }}/tap-bottles-input/bottles-${{ github.run_attempt }}-macos-latest
 
       - name: Download the x86-64 Linux bottles from this attempt
-        if: needs.detect-runner-os.outputs.macos-only == 'false'
+        if: steps.require-ci.outputs.stage == 'true' && needs.preflight.outputs.macos-only == 'false'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: bottles-${{ github.run_attempt }}-ubuntu-latest
           path: ${{ runner.temp }}/tap-bottles-input/bottles-${{ github.run_attempt }}-ubuntu-latest
 
       - name: Download the ARM64 Linux bottles from this attempt
-        if: needs.detect-runner-os.outputs.macos-only == 'false'
+        if: steps.require-ci.outputs.stage == 'true' && needs.preflight.outputs.macos-only == 'false'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: bottles-${{ github.run_attempt }}-ubuntu-26.04-arm
@@ -165,6 +194,7 @@ jobs:
 
       - name: Prepare bottle patch and verify its assets
         id: stage
+        if: steps.require-ci.outputs.stage == 'true'
         env:
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -194,38 +224,7 @@ jobs:
           BUNDLE_URL: ${{ steps.bundle.outputs.artifact-url }}
         run: printf '[Download the bottle patch and assets](%s)\n' "$BUNDLE_URL" >> "$GITHUB_STEP_SUMMARY"
 
-  bottle-ci:
-    name: Bottle CI
-    needs: [workflow-syntax, detect-runner-os, test-bot, stage-bottles]
-    if: ${{ always() && github.event_name == 'pull_request' }}
-    runs-on: ubuntu-latest
-    steps:
-      - name: Require successful syntax checks, detection and all selected builds
-        env:
-          WORKFLOW_SYNTAX: ${{ needs.workflow-syntax.result }}
-          DETECTION_RESULT: ${{ needs.detect-runner-os.result }}
-          MACOS_ONLY: ${{ needs.detect-runner-os.outputs.macos-only }}
-          BUILD_RESULT: ${{ needs.test-bot.result }}
-          STAGE_RESULT: ${{ needs.stage-bottles.result }}
-          HAS_FORMULAE: ${{ needs.detect-runner-os.outputs.has-formulae }}
-          BASE_REF: ${{ github.base_ref }}
+      - name: Explain how to retry staging
+        if: failure() && steps.require-ci.outputs.stage == 'true' && github.run_attempt > 1
         run: |
-          if [[ "$WORKFLOW_SYNTAX" != success ]]; then
-            echo "::error::Workflow syntax checks did not succeed ($WORKFLOW_SYNTAX)."
-            exit 1
-          fi
-          if [[ "$DETECTION_RESULT" != success || ( "$MACOS_ONLY" != true && "$MACOS_ONLY" != false ) || ( "$HAS_FORMULAE" != true && "$HAS_FORMULAE" != false ) ]]; then
-            echo "::error::Runner detection did not produce a valid plan ($DETECTION_RESULT)."
-            exit 1
-          fi
-          if [[ "$BUILD_RESULT" != success ]]; then
-            echo "::error::The selected test-bot matrix did not succeed ($BUILD_RESULT)."
-            exit 1
-          fi
-          if [[ "$BASE_REF" == main && "$HAS_FORMULAE" == true && "$STAGE_RESULT" != success ]]; then
-            echo "::error::Bottle staging did not succeed ($STAGE_RESULT)."
-            if [[ "$GITHUB_RUN_ATTEMPT" -gt 1 ]]; then
-              echo '::notice::If you retried only failed jobs, use Re-run all jobs: staging requires bottles built in this attempt.'
-            fi
-            exit 1
-          fi
+          echo '::notice::If you retried only failed jobs, use Re-run all jobs: staging requires bottles built in this attempt.'
