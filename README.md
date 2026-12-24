@@ -14,27 +14,25 @@ Formula-specific notes: [nemo-speech](docs/nemo-speech.md).
 
 ## Publishing formula bottles
 
-Same-repo PRs opened by the App or the tap maintainer (`graelo`) on `bump-<formula>-<version>` or `livecheck/<formula>-<version>` can publish unattended. A push by either account can start the process, including a maintainer rebase of an App bump. Authorization uses the original CI actor, not who clicks **Re-run jobs**. The initial bump must be one commit on `main` and change only an existing formula's numeric GitHub release URL version and source checksum. Dependency, source repository, and other recipe changes still use the manual path.
+1. **Review the formula PR and wait for Bottle CI.** Use an up-to-date, same-repo PR to `main` that changes one formula and nothing else. Multiple commits and dependency/resource updates are fine. Fork PRs can run CI; to prepare a release, bring the reviewed changes onto a branch in this tap and test that PR.
+2. **Prepare the release.** From the successful build, copy the **Download the bottle patch and assets** link from the run summary. In Actions, run **Prepare bottle release** on `main` with that link and the intended release tag (for example `nemo-speech-0.4.0`). No download or upload by hand. The workflow verifies the exact artifacts and tested tree without running PR code, uploads the bottles to a private release draft, and commits only the bottle block to the PR. It cannot apply the patch over a newer source head. Don't edit or publish the draft while preparation is running.
+3. **Review the final head and squash normally.** Use the PR and draft links from the preparation run. Wait for green **Bottle CI** on the prepared head. Check that `main` still matches the expected squash parent in the draft notes before merging. Don't use a bypass. No workflow merges the PR or publishes the draft.
+4. **Publish the draft.** Set its target to the actual squash commit SHA, not `main`. Verify that the squash's sole parent and tree match the values in the draft notes. If they differ, leave the draft private and rebuild against what landed. There is a short gap between squash and publication when the bottles are not yet downloadable.
 
-1. The first green `Bottle CI` run provides the original `bottle-stage-<attempt>` bundle. The publisher workflow verifies and replays its patch without running PR code, then uses the App to commit only the bottle metadata to the PR branch. The commit records the original run ID, attempt, artifact ID, digest, and its expected tree.
-2. The App commit starts PR CI again. After `Bottle CI` passes on that exact head, the publisher independently verifies the original bundle. It checks the exact tree it expects to squash, uploads and checks the draft assets, squashes under the normal branch rules, and verifies the squash parent and tree before publishing. No review or dispatch is needed for an eligible bump.
+To check the squash commit and publish a verified draft from the CLI:
 
-Builds can run in parallel. Cask and formula landing jobs share a queue, including the final integration check. If `main` advances, the publisher can reuse the original bottles for the audited leaf formulae (`dvoratt`, `gh-board`, `podfeed`) when the intervening tree changes are other audited version/checksum/bottle bumps. It checks the new tree by pouring and testing the original bottles on each selected runner. A recipe edit outside an audited profile opts out of reuse. For other base changes, the App can replay a still-eligible source-only bump onto the new base and trigger a fresh build. It never overwrites a newer PR head or resolves an overlapping formula change. An initial run with no stage bundle does not write or publish anything.
+```sh
+repo=graelo/homebrew-tap
+sha=$(gh pr view <pr-number> --repo "$repo" --json mergeCommit --jq '.mergeCommit.oid')
+gh api "repos/$repo/git/commits/$sha" --jq '{parents: [.parents[].sha], tree: .tree.sha}'
+# Only if the sole parent and tree match the draft notes and the tag does not exist:
+gh release edit <draft-tag> --repo "$repo" --target "$sha" --draft=false --latest=false
+```
 
-If a separate writer moves `main` during the final check, re-run **all jobs** in the publisher to check a fresh candidate. If the squash already happened but its parent or tree did not match, inspect the private draft and repair forward; don't publish or move a tag manually. For a failed partial `Bottle CI` retry, use **Re-run all jobs** so staging has artifacts from the same attempt.
+If preparation stops partway through, inspect the draft and PR, then retry with the **same artifact link**. The workflow can fill missing assets in that exact draft; it won't overwrite an asset or reuse another draft or tag. If the recipe or base moved, update the PR and rebuild. Set aside the obsolete private draft before retrying with the new artifact; if the PR already has the staged metadata, restore the bottle block from before preparation while keeping the source changes. If a partial CI rerun has no stage bundle, use **Re-run all jobs**. Bundles are retained for 14 days. Rebuilds that need assets added to an already published version are not handled by this workflow.
 
-New releases include GitHub artifact attestations for each bottle archive. See [Verifying published bottles](docs/bottle-attestations.md) for the `gh attestation verify` command and provenance fields.
+Earlier releases that have artifact attestations are still [verifiable](docs/bottle-attestations.md). New drafts record the original build artifact and expected squash in their notes; this workflow does not attest or publish bottles.
 
-### Manual publication and recovery
+## Livecheck and casks
 
-1. Use a same-repo PR to `main` that changes one formula and nothing else. Bring it up to date with `main` before building. Wait for `Bottle CI`, then record the build run ID, attempt, and exact `bottle-stage-<attempt>` artifact ID.
-2. Download that bundle. Check that its manifest names the PR and tested head, then run `git apply --check bottles.patch` and apply only that patch on the PR branch. Commit and push it, and obtain any required approval on the **new** head. Wait for `Bottle CI` again. Keep the original bundle and IDs even if the second run stages different bottles or no patch at all. If `main` advances, the same narrow audited reuse policy applies; otherwise build and stage again against the new base. A changed recipe always needs a new build.
-3. Run **Verify Homebrew publication** on `main` with the PR number, full final head SHA, and the original run ID, attempt, and artifact ID. This is read-only. After it passes and you’ve reviewed the final head, run **Squash and publish Homebrew bottles** on `main` with the same inputs. That dispatch performs the squash; do not merge the PR separately.
-
-The publisher uploads assets to a draft before squashing and checks that the public tag points to the verified squash commit. If a write fails, inspect the logged request, PR, draft, and tag before retrying with the **same inputs**. A retry of a merged PR can only resume its matching release; don't move a tag, overwrite assets, or create a replacement draft. Use the staged bundle before it expires (requested retention: 14 days).
-
-## Cask bumps
-
-Livecheck opens cask PRs using the tap's GitHub App so CI starts without manual workflow approval. A same-repo livecheck PR that only updates existing casks' numeric versions and checksums is automatically squash-merged when `Bottle CI` is green on its exact head, the macOS check passed, and bottle staging was skipped. It never uses the bottle publisher or creates a release.
-
-Other cask PRs get macOS validation and merge normally. If the automatic path stops, inspect **Merge green cask bumps** in Actions. It will not auto-merge a stale branch or an unexpected diff; if necessary, review and merge the cask PR normally, or close it before dispatching livecheck again.
+**Livecheck & open bump PRs** runs on a schedule or on demand. Homebrew checks formulae on Ubuntu and casks on macOS, and opens ordinary PRs as the tap App so CI starts automatically. Review those PRs normally. Formula PRs follow the bottle process above. Cask PRs get native macOS checks and merge manually, with no bottle preparation or release.

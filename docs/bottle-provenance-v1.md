@@ -1,6 +1,6 @@
 # Bottle provenance v1
 
-This custom attestation describes **verification of a Homebrew bottle bundle for release**. It is not a standard SLSA build-provenance statement. PR CI compiles and stages the bottles without signing permissions. The trusted `main` landing workflow verifies that original bundle, signs the exact release filenames and digests, and independently checks the signatures before any new draft or squash. Recovering a private draft also requires valid attestations before publication.
+This documents the predicate used by the retired automatic landing workflow. It describes **verification of a Homebrew bottle bundle for release**, not a standard SLSA build-provenance statement. PR CI compiled and staged the bottles without signing permissions. The trusted `main` landing workflow verified the original bundle, signed the exact release filenames and digests, and checked the signatures before draft creation or squash. The current **Prepare bottle release** workflow does not issue this predicate.
 
 - `buildDefinition.externalParameters` identifies the PR, original workflow run and attempt, artifact ID, formula, release tag, and staged PR head.
 - `buildDefinition.internalParameters` records the original build base, head, and tree, plus the tree after applying its verified bottle patch.
