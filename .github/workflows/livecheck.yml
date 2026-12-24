@@ -1,132 +1,33 @@
-name: Livecheck & bump
+name: Livecheck & open bump PRs
 
 on:
   schedule:
     - cron: '0 18 * * 2,5,0' # Tuesday, Friday, Sunday at 18:00 UTC
   workflow_dispatch:
 
-permissions: {}
+permissions:
+  contents: read
 
 jobs:
-  # Casks carry no bottles, so all bumps can travel in a single PR.
-  bump-casks:
+  bump:
+    name: Bump ${{ matrix.package_type }}
     if: github.repository == 'graelo/homebrew-tap' && github.ref == 'refs/heads/main'
-    permissions:
-      contents: read
-      pull-requests: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - package_type: formula
+            runner: ubuntu-latest
+          - package_type: cask
+            runner: macos-latest
+    runs-on: ${{ matrix.runner }}
     concurrency:
-      group: tap-cask-livecheck
-      cancel-in-progress: false
-    runs-on: macos-latest
+      group: tap-bump-${{ matrix.package_type }}
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
+      - name: Set up Homebrew
+        uses: Homebrew/actions/setup-homebrew@0b16b605ebbe8881267b416ec353d8c56db035f2 # 2026.12.16.1
 
-      - name: Tap self
-        run: |
-          mkdir -p "$(brew --repository)/Library/Taps/graelo"
-          ln -sfn "$GITHUB_WORKSPACE" "$(brew --repository)/Library/Taps/graelo/homebrew-tap"
-
-      - name: Trust this tap
-        run: brew trust graelo/tap
-
-      - name: Livecheck all casks
-        id: livecheck
-        env:
-          HOMEBREW_GITHUB_API_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          outdated=$(brew livecheck --cask --tap graelo/tap --json \
-            | jq -r '.[] | select(.version.outdated == true) | "\(.cask)=\(.version.latest)"')
-          {
-            echo "outdated<<EOF"
-            echo "$outdated"
-            echo "EOF"
-          } >> "$GITHUB_OUTPUT"
-          if [ -z "$outdated" ]; then
-            echo "has_updates=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "has_updates=true" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Check for an existing automated cask PR
-        id: existing
-        if: steps.livecheck.outputs.has_updates == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -o pipefail
-          existing=$(gh api --paginate --slurp \
-            "repos/$GITHUB_REPOSITORY/pulls?state=open&base=main&per_page=100" \
-            | jq -r --arg repo "$GITHUB_REPOSITORY" '.[][]
-              | select(.head.repo.full_name == $repo and (.head.ref | startswith("livecheck/casks-")))
-              | .number')
-          if [ -n "$existing" ]; then
-            printf 'An automatic cask PR is already open (PR number(s): %s).\n' "$existing"
-            echo 'needs_pr=false' >> "$GITHUB_OUTPUT"
-          else
-            echo 'needs_pr=true' >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Bump outdated casks
-        if: steps.existing.outputs.needs_pr == 'true'
-        env:
-          HOMEBREW_GITHUB_API_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          OUTDATED: ${{ steps.livecheck.outputs.outdated }}
-        run: |
-          while IFS='=' read -r cask version; do
-            [ -z "$cask" ] && continue
-            echo "Bumping $cask to $version"
-            brew bump-cask-pr "graelo/tap/$cask" \
-              --version "$version" \
-              --no-audit \
-              --no-browse \
-              --no-style \
-              --write-only
-          done <<< "${OUTDATED}"
-
-      - name: Generate App token for the cask PR
-        id: cask-token
-        if: steps.existing.outputs.needs_pr == 'true'
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
-        with:
-          client-id: ${{ secrets.APP_CLIENT_ID }}
-          private-key: ${{ secrets.APP_PRIVATE_KEY }}
-          owner: graelo
-          repositories: homebrew-tap
-          permission-contents: write
-          permission-pull-requests: write
-
-      - name: Create App-authored cask PR
-        if: steps.existing.outputs.needs_pr == 'true'
-        env:
-          GH_TOKEN: ${{ steps.cask-token.outputs.token }}
-        run: |
-          git config user.name 'graelo-ci-bot[bot]'
-          git config user.email '274240725+graelo-ci-bot[bot]@users.noreply.github.com'
-          branch="livecheck/casks-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          git switch -c "$branch"
-          git add -- Casks/
-          git commit -m 'Bump casks via livecheck'
-          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' \
-            push origin "HEAD:refs/heads/$branch"
-          gh pr create --repo "$GITHUB_REPOSITORY" \
-            --title "Bump casks ($(date -u +%Y-%m-%d))" \
-            --body 'Automated cask version bump. Eligible bumps squash automatically after Bottle CI; no release is created.' \
-            --base main --head "$branch"
-
-  # Keep one formula per PR so its bottles can be verified and published together.
-  bump-formulae:
-    if: github.repository == 'graelo/homebrew-tap' && github.ref == 'refs/heads/main'
-    # Use the App token so the PR can trigger tests.yml unattended.
-    permissions:
-      contents: read
-    runs-on: ubuntu-latest
-    env:
-      BOT_NAME: 'graelo-ci-bot[bot]'
-      BOT_USER_ID: '274240725'
-    steps:
-      - name: Generate GitHub App token
+      - name: Mint a tap-scoped token for bump PRs
         id: app-token
         uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
         with:
@@ -137,74 +38,10 @@ jobs:
           permission-contents: write
           permission-pull-requests: write
 
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
-
-      - name: Add Homebrew to PATH
-        run: echo '/home/linuxbrew/.linuxbrew/bin' >> "$GITHUB_PATH"
-
-      - name: Tap self
-        run: |
-          mkdir -p "$(brew --repository)/Library/Taps/graelo"
-          ln -sfn "$GITHUB_WORKSPACE" "$(brew --repository)/Library/Taps/graelo/homebrew-tap"
-
-      - name: Trust this tap
-        run: brew trust graelo/tap
-
-      - name: Livecheck all formulae
-        id: livecheck
+      - name: Open PRs for available updates
         env:
-          HOMEBREW_GITHUB_API_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # huggingface-cli-full: `resource` blocks need regenerating by hand
-          # (scripts/create-resource-blocks.py), so never bump it automatically.
-          SKIP: huggingface-cli-full
-        run: |
-          outdated=$(brew livecheck --formula --tap graelo/tap --json \
-            | jq -r --arg skip "$SKIP" '
-                ($skip | split(" ")) as $s
-                | .[]
-                | select(.version.outdated == true)
-                | select(.formula as $f | $s | index($f) | not)
-                | "\(.formula)=\(.version.latest)"')
-          {
-            echo "outdated<<EOF"
-            echo "$outdated"
-            echo "EOF"
-          } >> "$GITHUB_OUTPUT"
-
-      - name: Open one PR per outdated formula
-        env:
+          PACKAGE_TYPE: ${{ matrix.package_type }}
           HOMEBREW_GITHUB_API_TOKEN: ${{ steps.app-token.outputs.token }}
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          REPO: ${{ github.repository }}
-          OUTDATED: ${{ steps.livecheck.outputs.outdated }}
-        run: |
-          [ -z "${OUTDATED//[[:space:]]/}" ] && exit 0
-          gh auth setup-git
-          git config user.name "${BOT_NAME}"
-          git config user.email "${BOT_USER_ID}+${BOT_NAME}@users.noreply.github.com"
-          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git"
-
-          while IFS='=' read -r formula version; do
-            [ -z "$formula" ] && continue
-            branch="livecheck/$formula-$version"
-            if gh pr list --head "$branch" --state open --json number \
-              | jq -e 'length > 0' >/dev/null; then
-              echo "PR for $branch already exists, skipping"
-              continue
-            fi
-            echo "Bumping $formula to $version"
-            git checkout -B "$branch" origin/main
-            brew bump-formula-pr "graelo/tap/$formula" \
-              --version "$version" \
-              --no-audit \
-              --no-browse \
-              --write-only
-            git commit -am "$formula $version"
-            git push -u origin "$branch"
-            gh pr create \
-              --title "$formula $version" \
-              --body "Automated version bump from livecheck. Eligible bumps stage and publish after Bottle CI; see the tap README for details and manual recovery." \
-              --base main
-          done <<< "${OUTDATED}"
+          HOMEBREW_GIT_NAME: 'graelo-ci-bot[bot]'
+          HOMEBREW_GIT_EMAIL: '274240725+graelo-ci-bot[bot]@users.noreply.github.com'
+        run: brew bump --tap graelo/tap "--$PACKAGE_TYPE" --no-fork --open-pr

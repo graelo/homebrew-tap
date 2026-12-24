@@ -73,7 +73,7 @@ jobs:
     steps:
       - name: Set up Homebrew
         id: set-up-homebrew
-        uses: Homebrew/actions/setup-homebrew@main
+        uses: Homebrew/actions/setup-homebrew@0b16b605ebbe8881267b416ec353d8c56db035f2 # 2026.12.16.1
 
       - name: Cache Homebrew Bundler RubyGems
         id: cache
@@ -108,6 +108,10 @@ jobs:
 
       - run: brew test-bot --only-formulae
         if: github.event_name == 'pull_request'
+
+      - name: Fetch and audit changed casks
+        if: github.event_name == 'pull_request' && runner.os == 'macOS'
+        run: brew test-bot --only-casks --skip-install
 
       - name: Upload this attempt's bottles for staging
         if: >-
@@ -175,6 +179,7 @@ jobs:
           fi
 
       - name: Upload the staged patch and bottles
+        id: bundle
         if: steps.stage.outputs.has-patch == 'true'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -182,6 +187,12 @@ jobs:
           path: ${{ runner.temp }}/tap-bottle-stage
           if-no-files-found: error
           retention-days: 14
+
+      - name: Link the bundle for review
+        if: steps.stage.outputs.has-patch == 'true'
+        env:
+          BUNDLE_URL: ${{ steps.bundle.outputs.artifact-url }}
+        run: printf '[Download the bottle patch and assets](%s)\n' "$BUNDLE_URL" >> "$GITHUB_STEP_SUMMARY"
 
   bottle-ci:
     name: Bottle CI

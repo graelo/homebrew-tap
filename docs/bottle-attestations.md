@@ -1,6 +1,6 @@
 # Verifying published bottles
 
-New bottle releases have GitHub artifact attestations for the individual `.bottle*.tar.gz` files. Verify a downloaded bottle with the GitHub CLI:
+Some earlier bottle releases have GitHub artifact attestations for the individual `.bottle*.tar.gz` files. The current **Prepare bottle release** workflow does not issue these attestations. For a release that has one, verify the downloaded bottle with the GitHub CLI:
 
 ```sh
 gh attestation verify ./NAME-VERSION.PLATFORM.bottle.tar.gz \
@@ -11,6 +11,6 @@ gh attestation verify ./NAME-VERSION.PLATFORM.bottle.tar.gz \
   --deny-self-hosted-runners
 ```
 
-This works with the released archive, not an installed binary or the GitHub Actions artifact ZIP. GitHub stores the attestations in the tap repository; there is no separate signature file to download. Add `--format json` to inspect `verificationResult.statement`, which lists the signed names and SHA-256 digests and the provenance of the original build. Releases already public before this change are not backfilled.
+This works with the released archive, not an installed binary or the GitHub Actions artifact ZIP. GitHub stores the attestations in the tap repository; there is no separate signature file to download. Add `--format json` to inspect `verificationResult.statement`, which lists the signed names and SHA-256 digests and the provenance of the original build. Releases without these attestations are not backfilled.
 
 See [Bottle provenance v1](bottle-provenance-v1.md) for what the custom attestation claims and how its fields are used.
