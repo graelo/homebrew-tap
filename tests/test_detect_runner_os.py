@@ -1,3 +1,4 @@
+import json
 import subprocess
 import tempfile
 import unittest
@@ -49,33 +50,66 @@ class DetectRunnerOSTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), f"macos-only={str(expected).lower()}")
 
+    def outputs(self, head):
+        result = self.detect(head, "--github-output")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return dict(line.split("=", 1) for line in result.stdout.splitlines())
+
+    def assert_runners(self, head, *, formulae=(), casks=False, syntax=()):
+        outputs = self.outputs(head)
+        self.assertEqual(outputs["has-formulae"], "true" if formulae else "false")
+        self.assertEqual(outputs["macos-only"], "false" if "ubuntu-latest" in formulae else "true")
+        selected = set(formulae) | set(syntax) | ({"macos-latest"} if casks else set())
+        self.assertCountEqual(json.loads(outputs["runners"]), [
+            {"os": os, "formulae": os in formulae, "casks": casks and os == "macos-latest"} for os in selected
+        ])
+
     def test_macos_only_formula_with_parentheses(self):
         self.file("Formula/macos.rb", MACOS.replace(" :macos", "(:macos)"))
-        self.assert_macos_only(True, self.snapshot())
+        self.assert_runners(self.snapshot(), formulae=("macos-latest",))
 
     def test_mixed_formulae_and_cask(self):
         self.file("Formula/macos.rb", MACOS + "\n# change\n")
         self.file("Formula/portable.rb", PORTABLE + "\n# change\n")
         self.file("Casks/example.rb", 'cask "example" do\nend\n')
-        self.assert_macos_only(False, self.snapshot())
+        self.assert_runners(self.snapshot(), formulae=("macos-latest", "ubuntu-latest", "ubuntu-26.04-arm"), casks=True)
 
     def test_cask_only(self):
         self.file("Casks/example.rb", 'cask "example" do\nend\n')
-        self.assert_macos_only(True, self.snapshot())
+        self.assert_runners(self.snapshot(), casks=True)
 
     def test_no_package_changes(self):
         self.file("README.md", "A tap\n")
-        self.assert_macos_only(True, self.snapshot())
+        self.file("scripts/helper.rb", "# unrelated Ruby\n")
+        self.assert_runners(self.snapshot())
 
-    def test_cask_only_github_outputs_disable_staging(self):
+    def test_cask_deletion_only_checks_macos_syntax(self):
+        self.git("switch", "-q", "main")
         self.file("Casks/example.rb", 'cask "example" do\nend\n')
-        result = self.detect(self.snapshot(), "--github-output")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout.splitlines(), ["macos-only=true", "has-formulae=false"])
+        self.git("add", ".")
+        self.git("commit", "-qm", "existing cask")
+        self.git("switch", "-qC", "topic")
+        self.git("rm", "Casks/example.rb")
+        self.assert_runners(self.snapshot(), syntax=("macos-latest",))
 
-    def test_formula_deletion(self):
+    def test_macos_formula_deletion_only_checks_macos_syntax(self):
+        self.git("rm", "Formula/macos.rb")
+        self.assert_runners(self.snapshot(), syntax=("macos-latest",))
+
+    def test_portable_formula_deletion_only_checks_native_syntax(self):
         self.git("rm", "Formula/portable.rb")
-        self.assert_macos_only(True, self.snapshot())
+        self.assert_runners(self.snapshot(), syntax=("macos-latest", "ubuntu-latest", "ubuntu-26.04-arm"))
+
+    def test_portable_formula_deletion_does_not_add_linux_bottles(self):
+        self.git("rm", "Formula/portable.rb")
+        self.file("Formula/macos.rb", MACOS + "\n# change\n")
+        head = self.snapshot()
+        self.assert_runners(head, formulae=("macos-latest",), syntax=("ubuntu-latest", "ubuntu-26.04-arm"))
+        result = self.detect(head, "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        plan = json.loads(result.stdout)
+        self.assertEqual(set(plan), {"merge", "base", "head", "tree", "formulae"})
+        self.assertEqual(plan["formulae"], {"Formula/macos.rb": True})
 
     def test_formula_rename_uses_destination(self):
         self.git("mv", "Formula/portable.rb", "Formula/renamed.rb")

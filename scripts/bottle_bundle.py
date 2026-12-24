@@ -90,20 +90,33 @@ def pr_scope(pr):
     return base, head
 
 
-def build_matches(run, artifact, pr, workflow_id, run_id, attempt):
+def matches_build_source(run, pr, workflow_id, source):
+    base, head = pr["base"], pr["head"]
+    wanted = (workflow_id, WORKFLOW, "pull_request", head["ref"], source)
+    keys = ("workflow_id", "path", "event", "head_branch", "head_sha")
+    return (tuple(run[key] for key in keys) == wanted
+            and (run["repository"] or {}).get("id") == base["repo"]["id"]
+            and (run["head_repository"] or {}).get("id") == head["repo"]["id"])
+
+
+def build_matches(run, artifact, pr, workflow_id, run_id, attempt, *, source, run_level, source_links=()):
     base, head = pr_scope(pr)
-    wanted = (run_id, attempt, workflow_id, WORKFLOW, "pull_request", "completed", "success", head["ref"])
-    keys = ("id", "run_attempt", "workflow_id", "path", "event", "status", "conclusion", "head_branch")
-    require(tuple(run[key] for key in keys) == wanted and COMMIT.fullmatch(run["head_sha"]),
+    require(run["id"] == run_level["id"] == run_id and run["run_attempt"] == attempt
+            and matches_build_source(run, pr, workflow_id, source)
+            and matches_build_source(run_level, pr, workflow_id, source)
+            and (run["status"], run["conclusion"]) == ("completed", "success"),
             "Expected a successful attempt of this tap's PR build workflow")
-    association, = run["pull_requests"]
-    require(association["number"] == pr["number"] and all(
-        association[key]["ref"] == ref["ref"] and association[key]["repo"]["id"] == ref["repo"]["id"]
+    # Both Actions endpoints can omit associations. Fall back to the GitHub
+    # API's PRs for the exact source commit, never to the artifact's own claim.
+    links = run["pull_requests"] or run_level["pull_requests"] or source_links
+    matches = [link for link in links if link["number"] == pr["number"] and all(
+        link[key]["ref"] == ref["ref"] and (link[key]["repo"] or {}).get("id") == ref["repo"]["id"]
         for key, ref in (("base", base), ("head", head))
-    ), "The build attempt belongs to a different PR")
+    )]
+    require(len(matches) == 1, "The build attempt does not identify this PR")
     build = artifact["workflow_run"]
     require(not artifact["expired"] and artifact["name"] == f"bottle-stage-{attempt}"
-            and build["id"] == run_id and build["head_sha"] == run["head_sha"]
+            and build["id"] == run_id and build["head_sha"] == source
             and build["repository_id"] == build["head_repository_id"] == base["repo"]["id"],
             "The artifact expired or does not belong to the selected build and attempt")
     require(0 < artifact["size_in_bytes"] <= MAX_BUNDLE and re.fullmatch(r"sha256:[0-9a-f]{64}", artifact["digest"]),
@@ -200,7 +213,7 @@ def validate_formula(manifest, path, macos_only, before, after):
             "The bottle block does not match the verified asset hashes")
     parsed = subprocess.run(["ruby", "-rripper", "-rjson", "-e", BOTTLE_AST], env=read_only_env(),
                             input=json.dumps([[before.decode(), before_line], [after.decode(), after_line]]).encode(),
-                            capture_output=True)
+                            capture_output=True, check=False)
     require(parsed.returncode == 0, "The patch does not change just a class-level Ruby bottle block")
     return tag, runners
 
@@ -224,7 +237,8 @@ def replay_patch(directory, snapshot, manifest, patch, remote=REMOTE):
     detector = Path(__file__).with_name("detect-runner-os.rb").resolve()
     plan = json.loads(subprocess.check_output(["ruby", detector, head, "--json", merge], cwd=directory, env=env))
     require(all(plan[key] == snapshot[key] for key in snapshot), "The tested tree or its parents differ from the manifest")
-    status = subprocess.run(["git", "-C", directory, "merge-base", "--is-ancestor", base, head], env=env).returncode
+    status = subprocess.run(["git", "-C", directory, "merge-base", "--is-ancestor", base, head],
+                            env=env, check=False).returncode
     require(status == 0 and git("rev-parse", f"{head}^{{tree}}").decode().strip() == tree,
             "The source head did not contain exactly the tested tree; update the PR and build again")
     require(len(plan["formulae"]) == 1 and plan["formulae"].keys() == manifest["formulae"].keys(),

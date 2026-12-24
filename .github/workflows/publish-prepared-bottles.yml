@@ -1,0 +1,36 @@
+name: Publish prepared bottles
+on:
+  push:
+    branches: [main]
+    paths: ['Formula/**']
+  workflow_dispatch:
+    inputs:
+      squash_commit:
+        description: Exact squash commit to retry after merging
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  publish:
+    if: github.repository == 'graelo/homebrew-tap' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: prepare-bottle-release
+      queue: max
+    permissions:
+      actions: read
+      contents: write
+      pull-requests: read
+    steps:
+      - name: Check out the trusted main workflow revision
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Publish only the verified squash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LANDED: ${{ inputs.squash_commit || github.sha }}
+        run: python3 scripts/publish-prepared-bottles.py "$LANDED"
