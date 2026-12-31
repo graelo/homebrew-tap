@@ -6,10 +6,10 @@ class TmuxCopyrat < Formula
   license any_of: ["Apache-2.0", "MIT"]
 
   bottle do
-    root_url "https://github.com/graelo/homebrew-tap/releases/download/tmux-copyrat-0.9.2"
-    sha256 cellar: :any_skip_relocation, arm64_tahoe:  "e73f305b4c976a1620fce1f23ffdfbf09f53c04174f2c29773d8777003070d76"
-    sha256 cellar: :any,                 arm64_linux:  "2a4a0074b5445569e3f38b170309cc49a53fec00c6bac6d07ca888249ebe435d"
-    sha256 cellar: :any,                 x86_64_linux: "4c4edd40ffae6218bdf82c8419e25bd08ab43dc62847eee56c4498219ae87152"
+    root_url "https://github.com/graelo/homebrew-tap/releases/download/tmux-copyrat-0.10.0"
+    sha256 cellar: :any_skip_relocation, arm64_tahoe:  "e6a02ae437f6c4490efbb3493728f3006787fa54f2a1ed98d40c7b0a18d345e2"
+    sha256 cellar: :any,                 arm64_linux:  "3bc4332eccb30ec08148f1b9f85874c7944edcc25aa756117955778f553c482a"
+    sha256 cellar: :any,                 x86_64_linux: "c88337b3adf4d7b4fd14f433c65190b2e3dd0e5ee18959329fea1cc4be8005a9"
   end
 
   depends_on "rust" => [:build, :test]
