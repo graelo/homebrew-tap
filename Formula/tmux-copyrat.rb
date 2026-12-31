@@ -1,8 +1,8 @@
 class TmuxCopyrat < Formula
   desc "Highlight and copy pattern-matched text from tmux panes"
   homepage "https://github.com/graelo/tmux-copyrat"
-  url "https://github.com/graelo/tmux-copyrat/archive/refs/tags/v0.9.2.tar.gz"
-  sha256 "428e6ad0683053fcd9cbc911220fb5ef29c00f3183371622a567eecdfe51b0d9"
+  url "https://github.com/graelo/tmux-copyrat/archive/refs/tags/v0.10.0.tar.gz"
+  sha256 "7dac2500da98e39fe2747a6ec6592c19544337dc4971f5b141d8ea2c383b36c3"
   license any_of: ["Apache-2.0", "MIT"]
 
   bottle do
