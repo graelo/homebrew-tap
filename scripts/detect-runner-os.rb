@@ -59,7 +59,7 @@ module DetectRunnerOS
         casks_changed = true
         casks_to_audit ||= status != "D"
       elsif status == "D"
-        next unless output_format == "--github-output"
+        next if output_format != "--github-output"
 
         deleted_formulae << macos_only_blob?(old_mode.delete_prefix(":"), old_blob)
       else
@@ -78,7 +78,7 @@ module DetectRunnerOS
       if has_formulae || !deleted_formulae.empty? || casks_changed
         runners << { os: "macos-latest", formulae: has_formulae, casks: casks_to_audit }
       end
-      unless macos_only && deleted_formulae.all?
+      if !macos_only || !deleted_formulae.all?
         %w[ubuntu-latest ubuntu-26.04-arm].each do |os|
           runners << { os:, formulae: !macos_only, casks: false }
         end
