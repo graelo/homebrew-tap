@@ -110,7 +110,7 @@ def publish(landed, *, retry=False):
         api("POST", "git/refs", {"ref": f"refs/tags/{tag}", "sha": landed})
     check_release(get(path), record, landed)
     require(ref_target(tag) == landed, "Expected Git tag is missing or moved before publication")
-    result = api("PATCH", path, {"tag_name": tag, "target_commitish": landed, "draft": False, "make_latest": "false"})
+    result = api("PATCH", path, {"tag_name": tag, "target_commitish": landed, "draft": False, "make_latest": "true"})
     check_release(result, record, landed)
     require(result["draft"] is False and ref_target(tag) == landed, "Release and Git tag did not publish as expected")
     print(f"Published {tag} at {landed}.")

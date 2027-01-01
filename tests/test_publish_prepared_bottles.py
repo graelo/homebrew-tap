@@ -73,6 +73,7 @@ class PublicationTest(unittest.TestCase):
         self.assertFalse(self.release["draft"])
         self.assertEqual(self.release["tag_name"], TAG)
         self.assertEqual(self.release["target_commitish"], LANDED)
+        self.assertEqual(self.release["make_latest"], "true")
         self.writes.clear()
         publisher.publish(LANDED, retry=True)
         self.assertEqual(self.writes, [])
