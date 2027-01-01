@@ -1,8 +1,8 @@
 class AtuinRustls < Formula
   desc "Improved shell history for zsh, bash, fish and nushell (rustls TLS backend)"
   homepage "https://atuin.sh/"
-  url "https://github.com/atuinsh/atuin/releases/download/v18.29.0/source.tar.gz"
-  sha256 "c0d24bf2d9a6885be33b57a3c7ec878d82d697eabfb2eea9d2c2385cbcf8e938"
+  url "https://github.com/atuinsh/atuin/releases/download/v18.30.1/source.tar.gz"
+  sha256 "3d619744434ff009709b778b330b09fe3ac0535131871a517f1b301f79432120"
   license "MIT"
 
   livecheck do
