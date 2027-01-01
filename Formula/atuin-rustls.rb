@@ -11,8 +11,8 @@ class AtuinRustls < Formula
   end
 
   bottle do
-    root_url "https://github.com/graelo/homebrew-tap/releases/download/atuin-rustls-18.29.0"
-    sha256 cellar: :any_skip_relocation, arm64_tahoe: "3afb86c2ad137fe039d91b1210e0c67e3d0ff25d8005159b0e80c3f9549ca8fa"
+    root_url "https://github.com/graelo/homebrew-tap/releases/download/atuin-rustls-18.30.1"
+    sha256 cellar: :any_skip_relocation, arm64_tahoe: "6fbf19214369aa1354ba3f85b94f3baf6fe6219846760526954770f46474b2cb"
   end
 
   depends_on "pkgconf" => :build
